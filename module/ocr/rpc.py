@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import atexit
+import gc
 import hashlib
 import json
 import multiprocessing
@@ -14,14 +15,16 @@ import tempfile
 import threading
 import time
 from collections import OrderedDict
-from concurrent.futures import ThreadPoolExecutor
-from contextlib import nullcontext
+from concurrent.futures import Future, ThreadPoolExecutor
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
+import gevent
 import numpy as np
 import zerorpc
+from gevent.event import Event
 
 from module.exception import ScriptError
 from module.image.wire import IMAGE_PROTOCOL, decode_image, encode_image
@@ -46,6 +49,7 @@ _BUNDLED_MODEL_FILES = (
     "inference.yml",
 )
 _OCR_STARTUP_TIMEOUT_SECONDS = 90.0
+_OCR_IDLE_SECONDS = 600.0
 _OCR_REQUEST_TIMEOUT_SECONDS = 10.0
 _OCR_SLOW_REQUEST_SECONDS = 1.0
 _OCR_SLOW_LOG_INTERVAL_SECONDS = 30.0
@@ -343,12 +347,22 @@ class OcrTaskScheduler:
             "pending": pending,
         }
 
-    def shutdown(self) -> None:
-        self._executor.shutdown(wait=False, cancel_futures=True)
+    def shutdown(self, *, wait=False) -> None:
+        self._executor.shutdown(wait=wait, cancel_futures=True)
 
     def _on_done(self, _future) -> None:
         with self._pending_lock:
             self._pending = max(0, self._pending - 1)
+
+
+def _wait_for_warmup(future: Future) -> None:
+    """Let the ZeroRPC hub handle other clients while a native worker loads."""
+    if not future.done() and isinstance(gevent.getcurrent(), gevent.Greenlet):
+        loop = gevent.get_hub().loop
+        ready = Event()
+        future.add_done_callback(lambda _: loop.run_callback_threadsafe(ready.set))
+        ready.wait()
+    future.result()
 
 
 class OcrRuntime:
@@ -364,6 +378,12 @@ class OcrRuntime:
         self._thread_local = threading.local()
         self._lock = threading.Lock()
         self._loaded_workers: set[str] = set()
+        self._warming: dict[str, Future] = {}
+        self._idle = threading.Condition(self._lock)
+        self._active = 0
+        self._last_use = time.monotonic()
+        self._closed = False
+        self._reaper = None
         self._next_slow_log = 0.0
         self._request_stats = {
             "requests_total": 0,
@@ -382,9 +402,10 @@ class OcrRuntime:
         with self._lock:
             request_stats = dict(self._request_stats)
             loaded_worker_count = len(self._loaded_workers)
+            scheduler = self._scheduler.stats()
         return {
             "image_protocol": IMAGE_PROTOCOL,
-            "scheduler": self._scheduler.stats(),
+            "scheduler": scheduler,
             "request_stats": request_stats,
             "loaded_worker_count": loaded_worker_count,
         }
@@ -425,18 +446,91 @@ class OcrRuntime:
             model_size=_normalize_model_size(model_size),
         )
 
+    def _start_idle_monitor(self):
+        self._reaper = threading.Thread(
+            target=self._monitor_idle, name="ocr_idle", daemon=True,
+        )
+        self._reaper.start()
+
+    def _monitor_idle(self):
+        while True:
+            with self._idle:
+                if self._closed:
+                    return
+                if self._active or self._warming or not self._loaded_workers:
+                    # The next completion can only move the deadline later.
+                    # No need to wake this thread after every inference.
+                    self._idle.wait(_OCR_IDLE_SECONDS)
+                    continue
+                remaining = self._last_use + _OCR_IDLE_SECONDS - time.monotonic()
+                if remaining > 0:
+                    self._idle.wait(remaining)
+                    continue
+                # No queued or executing calls. Retire all worker-local models
+                # together, including those owned by less frequently used threads.
+                retired = self._scheduler
+                self._scheduler = OcrTaskScheduler(self.settings.worker_count)
+                self._loaded_workers.clear()
+            # Joining workers and collecting Paddle reference cycles must not
+            # hold the admission lock when a new configuration starts.
+            retired.shutdown(wait=True)
+            gc.collect()
+            logger.info("OCR 空闲，已释放工作线程及模型")
+
+    @contextmanager
+    def _using_models(self, request_size: str | None = None):
+        # Count before submission, including work waiting for an executor slot.
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("OCR runtime is closed")
+            self._active += 1
+            if request_size is not None:
+                self._request_stats["requests_total"] += 1
+            pending = self._warming.get(request_size)
+        succeeded = False
+        try:
+            yield pending
+            succeeded = True
+        finally:
+            with self._lock:
+                if request_size is not None:
+                    self._request_stats["requests_succeeded" if succeeded else "requests_failed"] += 1
+                self._active -= 1
+                if not self._active:
+                    self._last_use = time.monotonic()
+
     def shutdown(self) -> bool:
+        with self._idle:
+            self._closed = True
+            self._idle.notify()
+        if self._reaper is not None:
+            self._reaper.join()
         self._scheduler.shutdown()
         return True
 
     def warmup(self, model_size: str = "medium") -> bool:
-        """Load the model on the worker before accepting RPC requests."""
+        """Prepare the first worker or refresh the idle deadline without queuing inference."""
         model_size = _normalize_model_size(model_size)
-        logger.info(f"Warming up OCR worker model: size={model_size}")
-        future = self._scheduler.submit(self._get_model, model_size)
-        future.result()
-        logger.info(f"OCR worker model warmup completed: size={model_size}")
+        with self._using_models():
+            with self._lock:
+                if any(key.endswith(":" + model_size) for key in self._loaded_workers):
+                    return True
+                pending = self._warming.get(model_size)
+                if pending is None:
+                    pending = self._scheduler.submit(self._get_model, model_size)
+                    self._warming[model_size] = pending
+                    owner = True
+                else:
+                    owner = False
+            if owner:
+                # add_done_callback can run inline for an already completed load.
+                pending.add_done_callback(lambda _: self._finish_warmup(model_size))
+            _wait_for_warmup(pending)
         return True
+
+    def _finish_warmup(self, model_size: str) -> None:
+        with self._lock:
+            self._warming.pop(model_size, None)
 
     def _run_request(self, func, image, *, model_size, save_log, **kwargs):
         queued = time.perf_counter()
@@ -467,17 +561,10 @@ class OcrRuntime:
                 )
             return result
 
-        with self._lock:
-            self._request_stats["requests_total"] += 1
-        try:
-            result = self._scheduler.submit(execute).result()
-        except Exception:
-            with self._lock:
-                self._request_stats["requests_failed"] += 1
-            raise
-        with self._lock:
-            self._request_stats["requests_succeeded"] += 1
-        return result
+        with self._using_models(model_size) as pending:
+            if pending is not None:
+                _wait_for_warmup(pending)
+            return self._scheduler.submit(execute).result()
 
     @staticmethod
     def _decode_image(image_bytes: bytes) -> np.ndarray:
@@ -704,7 +791,7 @@ def shutdown_ocr_server(timeout: float = 2.0) -> bool:
 
 
 def run_ocr_server(host: str, port: int, settings: dict[str, Any] | None = None) -> None:
-    _configure_bundled_paddlex_cache()
+    cache_home = _configure_bundled_paddlex_cache()
     # Import onnxruntime BEFORE zerorpc initializes gevent.
     # gevent's monkey-patching interferes with onnxruntime's C extension
     # DLL initialization on Windows, causing ImportError.
@@ -713,7 +800,10 @@ def run_ocr_server(host: str, port: int, settings: dict[str, Any] | None = None)
     runtime = OcrRuntime(settings=settings, inference_power=inference_power_scope())
     server = zerorpc.Server(runtime)
     try:
-        runtime.warmup()
+        # Preserve the startup fallback and repair path for missing resources.
+        if cache_home is None:
+            runtime.warmup()
+        runtime._start_idle_monitor()
         server.bind(f"tcp://{host}:{port}")
         server.run()
     finally:
@@ -763,10 +853,10 @@ class ModelProxy:
             except Exception:
                 pass
 
-    def _call_with_timeout_retry(self, method_name: str, *args):
+    def _call_with_timeout_retry(self, method_name: str, *args, **kwargs):
         client = self.client
         try:
-            return getattr(client, method_name)(*args)
+            return getattr(client, method_name)(*args, **kwargs)
         except zerorpc.TimeoutExpired:
             if not self.low_spec_mode:
                 raise
@@ -774,7 +864,7 @@ class ModelProxy:
                 'Low spec OCR request timed out; reconnecting and retrying once'
             )
             self._reconnect_after_timeout(client)
-            return getattr(self.client, method_name)(*args)
+            return getattr(self.client, method_name)(*args, **kwargs)
 
     def _cache_key(self, operation: str, payload: bytes, *parameters) -> tuple[Any, ...]:
         digest = hashlib.blake2b(payload, digest_size=16).digest()
@@ -800,7 +890,9 @@ class ModelProxy:
 
     def warmup(self) -> bool:
         """要求OCR服务预加载当前脚本配置使用的模型。"""
-        return bool(self._call_with_timeout_retry('warmup', self.model_size))
+        return bool(self._call_with_timeout_retry(
+            'warmup', self.model_size, timeout=_OCR_STARTUP_TIMEOUT_SECONDS,
+        ))
 
     def ocr_single_line(self, image: np.ndarray):
         payload = encode_image(image)

@@ -3,7 +3,9 @@ import os
 import runpy
 import sys
 import tempfile
+import threading
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +13,7 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 import psutil
+import gevent
 
 from module.image.wire import encode_image
 from module.ocr import common, power, rpc
@@ -220,6 +223,134 @@ class OcrRuntimeTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'inference failed'):
             self.runtime.ocr_single_line(self.payload)
         self.assertEqual(events, ['start', 'predict', 'end'])
+
+    def test_idle_monitor_releases_all_models_and_keeps_statistics(self):
+        self.assertEqual(rpc._OCR_IDLE_SECONDS, 600)
+        collected = threading.Event()
+        with patch.object(rpc.gc, 'collect', side_effect=collected.set):
+            self.runtime._start_idle_monitor()
+            self.assertTrue(self.runtime.ping())
+            self.assertEqual(self.runtime.get_server_info()['loaded_worker_count'], 0)
+            self.runtime.warmup()
+            before = self.runtime.ocr_single_line(self.payload, model_size='small')
+            with self.runtime._idle:
+                self.runtime._last_use -= 599
+                self.runtime._idle.notify()
+            self.assertFalse(collected.wait(0.05))
+            self.runtime.warmup()
+            self.factory.assert_any_call(model_size='medium', intra_op_num_threads=6)
+            self.assertEqual(self.factory.call_count, 2)
+            with self.runtime._idle:
+                self.assertLess(rpc.time.monotonic() - self.runtime._last_use, 1)
+                self.runtime._last_use -= 601
+                self.runtime._idle.notify()
+            self.assertTrue(collected.wait(3))
+            info = self.runtime.get_server_info()
+            self.assertEqual(info['loaded_worker_count'], 0)
+            self.assertEqual(info['request_stats']['requests_succeeded'], 1)
+            self.assertEqual(self.runtime.ocr_single_line(self.payload, model_size='small'), before)
+            self.assertEqual(self.factory.call_count, 3)
+            self.runtime.shutdown()
+            self.assertFalse(self.runtime._reaper.is_alive())
+
+    def test_active_and_queued_requests_prevent_expiration(self):
+        entered, finish = threading.Event(), threading.Event()
+
+        def infer(image):
+            entered.set()
+            self.assertTrue(finish.wait(4))
+            return 'text', 1
+
+        self.model.ocr_single_line.side_effect = infer
+        self.runtime._start_idle_monitor()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            first = pool.submit(self.runtime.ocr_single_line, self.payload)
+            try:
+                self.assertTrue(entered.wait(2))
+                queued = pool.submit(self.runtime.ocr_single_line, self.payload)
+                with self.runtime._idle:
+                    self.runtime._last_use -= 601
+                    self.runtime._idle.notify()
+                self.assertTrue(self.runtime.warmup())
+                self.assertEqual(self.runtime.get_server_info()['loaded_worker_count'], 1)
+            finally:
+                finish.set()
+            self.assertEqual(first.result(), queued.result())
+        self.assertEqual(self.factory.call_count, 1)
+        self.assertLess(rpc.time.monotonic() - self.runtime._last_use, 1)
+
+    def test_concurrent_cold_clients_share_one_load_without_blocking_the_rpc_hub(self):
+        runtime = rpc.OcrRuntime({'worker_count': 3})
+        self.addCleanup(runtime.shutdown)
+        release = threading.Event()
+
+        def load(**kwargs):
+            if not release.wait(3):
+                raise TimeoutError('RPC hub did not run while loading')
+            return self.model
+
+        self.factory.side_effect = load
+        clients = [gevent.spawn(runtime.warmup) for _ in range(4)]
+        clients.append(gevent.spawn(runtime.ocr_single_line, self.payload))
+        try:
+            gevent.sleep(0)
+            self.assertTrue(runtime.ping())
+            info = runtime.get_server_info()
+            self.assertEqual(info['scheduler']['pending'], 1)
+            self.assertEqual(info['loaded_worker_count'], 0)
+            self.assertTrue(all(not client.ready() for client in clients))
+        finally:
+            release.set()
+        self.assertEqual([client.get(timeout=3) for client in clients],
+                         [True] * 4 + [('private text', 0.98)])
+        self.factory.assert_called_once()
+        self.assertFalse(runtime._warming)
+
+    def test_failed_load_does_not_poison_other_clients_or_later_requests(self):
+        self.factory.side_effect = [ValueError('load failed'), self.model]
+        with self.assertRaisesRegex(ValueError, 'load failed'):
+            self.runtime.warmup()
+        self.assertTrue(self.runtime.warmup())
+        self.assertEqual(self.runtime.ocr_single_line(self.payload), ('private text', 0.98))
+        self.assertEqual(self.factory.call_count, 2)
+
+    def test_new_request_can_enter_while_retired_workers_are_joining(self):
+        self.runtime.warmup()
+        retired = self.runtime._scheduler
+        shutdown = retired.shutdown
+        joining, finish = threading.Event(), threading.Event()
+
+        def delayed_shutdown(**kwargs):
+            joining.set()
+            finish.wait(3)
+            shutdown(**kwargs)
+
+        with patch.object(retired, 'shutdown', side_effect=delayed_shutdown):
+            self.runtime._last_use -= 601
+            self.runtime._start_idle_monitor()
+            try:
+                self.assertTrue(joining.wait(2))
+                with ThreadPoolExecutor(max_workers=1) as pool:
+                    result = pool.submit(self.runtime.ocr_single_line, self.payload)
+                    self.assertEqual(result.result(1), ('private text', 0.98))
+            finally:
+                finish.set()
+        self.runtime.shutdown()
+        self.assertEqual(self.factory.call_count, 2)
+        self.assertEqual(self.runtime.get_server_info()['loaded_worker_count'], 1)
+
+    def test_server_defers_complete_models_and_keeps_missing_model_fallback(self):
+        for cache in (Path('models'), None):
+            with self.subTest(cache=cache), patch.object(rpc, '_configure_bundled_paddlex_cache',
+                                                        return_value=cache), \
+                    patch.dict(sys.modules, {'onnxruntime': Mock()}), \
+                    patch.object(rpc, 'OcrRuntime') as factory, \
+                    patch.object(rpc.zerorpc, 'Server'):
+                rpc.run_ocr_server('127.0.0.1', 12345)
+                runtime = factory.return_value
+                self.assertEqual(runtime.warmup.call_count, int(cache is None))
+                runtime._start_idle_monitor.assert_called_once()
+                runtime.shutdown.assert_called_once()
 
     def test_slow_requests_separate_stages_and_suppress_repeated_or_private_logs(self):
         clock = Mock()

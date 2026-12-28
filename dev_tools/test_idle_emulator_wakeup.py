@@ -62,6 +62,7 @@ class IdleEmulatorWakeupTest(unittest.TestCase):
         runner = self.runner = Script.__new__(Script)
         runner.config_name = 'offline'
         runner.resource_precache_enable = False
+        runner._ocr = Mock()
         runner.state_queue = runner.last_task_runtime_outcome = None
         runner.startup_task_order = StartupTaskOrder()
         runner._error_restart_count = 0

@@ -45,6 +45,16 @@
 
 ### OCR 推理资源与慢请求
 
+内置 medium 模型文件通过完整性检查后，独立 OCR 服务启动只初始化通信和运行环境。查询服务状态不会加载模型或延长模型的保留时间。文件缺失或检查失败时仍走原来的启动加载、失败检查与修复流程。服务就绪表示 RPC 可用，首次加载时才会发现其余模型或 PaddleOCR 依赖错误。请同时重启后端和任务进程使新策略生效。
+
+脚本开启「资源预缓存」时，启动配置仍等待模型就绪。未开启时，调度器在真实计划前约 15 秒异步预热。无计划的 30 秒轮询不触发预热。临时请求在环境准备时并行加载，登录、恢复、驻守及普通任务在进入执行前等待预热完成，手动和协作请求在准备成功后才消费。首次加载或空闲后立即发起的请求可能多等一次模型加载。预热单次 RPC 和调度器每次等待就绪均以 90 秒为上限，常规识别、低配模式及各任务自身的超时不变。
+
+多配置同时预热同一规格时，共用一次加载结果。加载由原有工作线程执行，等待期间 ZeroRPC 仍可处理连接、状态查询和其他预热请求。加载失败会清除本次预热记录，下次可重新尝试。任务让位期间原任务仍有调用栈，保留 OCR 续期。停止配置时解除就绪等待，已交给共享服务的加载可自行结束。
+
+任务执行期间，每个脚本进程通过独立线程和独立连接每 200 秒刷新一次模型使用时间。结束或强制停止后不再续期。所有配置共用服务端计时，从最后一次预热或识别结束起，连续 600 秒无活动且无排队请求才回收全部 OCR 工作线程及模型，保留服务端口和累计请求统计。下次预热或识别重建工作线程。服务状态里的 `loaded_worker_count` 为当前已加载的工作线程与模型规格组合数，释放后归零。
+
+回收线程按空闲期限休眠，到期后重新检查请求和最近完成时间，不在每次识别后唤醒。确认可回收后先切换到空线程池，再在锁外等待旧线程退出并收集模型的循环引用。新的请求无需等待旧线程退出。诊断多开时应同时记录请求成功率、每批总耗时及单次延迟分布，区分首次预热与常规识别，并用同一批输入逐项比对文字、置信度和框坐标。
+
 每个 OCR 工作线程按需加载独立模型，检测与文字识别各有自己的 ONNX Runtime 会话。服务启动时按进程允许使用的逻辑处理器数分配推理线程，无法读取时使用系统报告的逻辑处理器数。计算预算取一半向下取整，至少 1。默认 `OcrServerWorkerCount=0` 时使用 1 个工作线程，预算达到 12 时允许 2 个。显式指定的正数继续有效。各工作线程平分预算，每个会话的 `intra_op_num_threads` 最少 1、最多 6。这个参数控制单个算子内部的并行度，服务进程还有通信和模型管理等线程。见 [ONNX Runtime 线程说明](https://onnxruntime.ai/docs/performance/tune-performance/threading.html)。
 
 换魂、列表和单行文字使用不同尺寸的输入。PP-OCRv6 medium 的检测和识别会话关闭 `enable_mem_pattern`，保留 CPU 内存池与缓冲区复用，避免按输入形状保存多套内存规划。small 沿用原设置。Windows 从 `server.py` 启动的 `ocr_server` 子进程在首次导入 NumPy 前默认设置 `OPENBLAS_NUM_THREADS=1`，减少额外线程及私有提交量。已设置 `OPENBLAS_NUM_THREADS`、`GOTO_NUM_THREADS` 或 `OMP_NUM_THREADS` 时尊重原配置。主进程、图像服务和任务进程的环境不变。见 [ONNX Runtime 会话选项](https://onnxruntime.ai/docs/api/python/api_summary.html#onnxruntime.SessionOptions.enable_mem_pattern) 和 [OpenBLAS 环境变量](https://www.openmathlib.org/OpenBLAS/docs/runtime_variables/)。
@@ -55,7 +65,7 @@ Windows 独立 OCR 服务只在接通外部电源、系统节能关闭且进程�
 
 后台重启后检查启动日志或 `get_server_info()` 返回的 `scheduler.worker_count` 和 `scheduler.intra_op_num_threads`。既有客户端协议、识别模型、置信度阈值和低配模式缓存规则保持不变。服务从入队到完成耗时达到 1 秒的成功请求，最多每 30 秒输出一次「OCR 慢请求」。排队、模型获取、识别及写日志分别计时，不含客户端和传输。进程 CPU 时间统计模型获取后到识别完成期间各线程累计用时，包含并发工作，可能超过实际等待时间。诊断行不含识别文本或图像。原有 OCR 调试保存开关独立生效。
 
-离线回归运行 `.venv\Scripts\python.exe -m unittest dev_tools.test_ocr_runtime dev_tools.test_rpc_image_wire dev_tools.test_switch_soul_slow_ocr dev_tools.test_server_startup dev_tools.test_runtime_startup -q`。实测时用同一批本地截图交替比较预热后的耗时、进程 CPU 时间、文字、置信度与识别框。单凭相邻 OCR 保存时间无法判定历史请求的调度状态或推理时长。
+离线回归运行 `.venv\Scripts\python.exe -m unittest dev_tools.test_ocr_runtime dev_tools.test_ocr_preparation dev_tools.test_rpc_image_wire dev_tools.test_switch_soul_slow_ocr dev_tools.test_server_startup dev_tools.test_runtime_startup -q`。实测时用同一批本地截图交替比较预热后的耗时、进程 CPU 时间、文字、置信度与识别框。单凭相邻 OCR 保存时间无法判定历史请求的调度状态或推理时长。
 
 ## 功能边界
 

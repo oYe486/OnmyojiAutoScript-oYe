@@ -32,12 +32,12 @@ from module.logger import logger, runtime_log
 from module.exception import *
 from module.server.i18n import I18n
 from module.image.rpc import ensure_image_server_ready, set_image_low_spec_mode
+from module.ocr.preparation import OcrPreparation
 from module.ocr.rpc import (
     ensure_ocr_server_ready,
     set_ocr_logging_enabled,
     set_ocr_low_spec_mode,
     set_ocr_model_size,
-    get_ocr_client,
 )
 from module.script import ScriptRuntimeController, ScriptRuntimeDecision
 from module.script.activity_guard import ActivityGuard
@@ -48,12 +48,16 @@ _log_switch_lock = threading.Lock()#线程锁
 
 
 class Script:
+    _ocr: OcrPreparation | None = None
+    _ocr_due: datetime | None = None
+
     def __init__(self, config_name: str ='oas') -> None:
         logger.hr('Start', level=0)
         self.server = None
         self.state_queue: Queue = None
         self._emulator_down = False
         self.runtime = ScriptRuntimeController(self)
+        self._ocr = OcrPreparation()
         self.gui_update_task: Callable = None  # 回调函数, gui进程注册当每次config更新任务的时候更新gui的信息
         self.config_name = config_name
         self.startup_task_order = StartupTaskOrder()
@@ -278,14 +282,24 @@ class Script:
         Returns:
             bool: True if wait finished, False if config changed.
         """
+        # A maintenance wait inside an immediate handoff still has a live
+        # parent task. Keep its model available until the handoff finishes.
+        if self._ocr is not None and not self.immediate_execution.servicing:
+            self._ocr.pause()
         future = future + timedelta(seconds=1)
         self.config.start_watching()
         next_invitation_check = 0
         while 1:
-            if datetime.now() > future:
+            now = datetime.now()
+            if now > future:
                 return True
             if self.runtime.has_wakeup_request():
                 return False
+            if (self._ocr is not None and self._ocr_due is not None
+                    and self._ocr_due - now <= timedelta(seconds=15)
+                    and not self.runtime._is_server_update_wait_active()):
+                self._ocr.prepare()
+                self._ocr_due = None
             now_monotonic = time.monotonic()
             if now_monotonic >= next_invitation_check:
                 handled_invitation = self.runtime.poll_idle_invitation()
@@ -357,8 +371,12 @@ class Script:
                 return task.command
             self.activity_guard.reset_continuous()
             # 根据策略执行等待逻辑
-            decision = self.runtime.handle_wait_during_idle(
-                task.next_task_run if polling else task.next_run, poll_until=task.next_run)
+            self._ocr_due = task.next_task_run if polling else task.next_run
+            try:
+                decision = self.runtime.handle_wait_during_idle(
+                    self._ocr_due, poll_until=task.next_run)
+            finally:
+                self._ocr_due = None
             if decision == ScriptRuntimeDecision.RESCHEDULE:
                 logger.info('[空闲] 收到刷新请求，重新检查任务队列')
                 del_cached_property(self, "config")
@@ -498,6 +516,8 @@ class Script:
         try:
             self.config.model.running_task = ''
             self.publish_schedule()
+            if self._ocr is not None:
+                self._ocr.wait_ready()
             self.device.stuck_record_clear()
             self.device.click_record_clear()
             RuleScatter.begin_task('MetaDemon')
@@ -506,6 +526,8 @@ class Script:
             finally:
                 RuleScatter.end_task('MetaDemon')
         finally:
+            if self._ocr is not None:
+                self._ocr.pause()
             self.config.model.running_task = ''
             self.config.task = previous
             if previous_activity is None:
@@ -533,6 +555,10 @@ class Script:
 
         if command == 'Restart':
             self._check_error_restart_allowed(command)
+        # Login and recovery may be invoked inside environment preparation.
+        if self._ocr is not None and command in ('GameStartup', 'Restart'):
+            self._ocr.wait_ready()
+        if command == 'Restart':
             # 消费本次恢复请求。若重启本身再次出错，保留新请求。
             self._error_restart_pending = False
         self.config.immediate_checkpoint = self.immediate_execution.checkpoint
@@ -646,10 +672,15 @@ class Script:
             show_window_by_name(settings.handle)
 
     def loop(self):
-        """
-        Main loop of scheduler.
-        :return:
-        """
+        if self._ocr is None:
+            self._ocr = OcrPreparation()
+        try:
+            return self._schedule_loop()
+        finally:
+            self._ocr.close()
+            self._ocr = None
+
+    def _schedule_loop(self):
         with _log_switch_lock:
             logger.set_file_logger(self.config_name, do_cleanup=True)
         start_day = date.today()
@@ -657,7 +688,7 @@ class Script:
         if self.resource_precache_enable:
             logger.info('[启动] 正在预热 OCR 模型')
             try:
-                get_ocr_client().warmup()
+                self._ocr.wait_ready(active=False)
             except Exception as exc:
                 logger.exception(exc)
                 raise ScriptError('OCR model resource precache failed') from exc
@@ -677,6 +708,7 @@ class Script:
                                   'schedule': self.config.get_schedule_data()})
 
         while 1:
+            self._ocr.pause()
             if date.today() > start_day:
                 with _log_switch_lock:
                     logger.set_file_logger(self.config_name, do_cleanup=True)
@@ -689,9 +721,15 @@ class Script:
                 selected = None if self._error_restart_pending else getattr(self.config, 'task', None)
                 manual_request = getattr(selected, 'manual_request', None)
                 retry_request = getattr(selected, 'retry_request', None)
+                # Overlap loading with device preparation. Never consume a
+                # queued request or start a task timer before the model is ready.
+                if not getattr(self.runtime, 'server_update_wait_until', None):
+                    self._ocr.prepare(active=True)
                 if self.__dict__.get('device') is None:
                     self._prepare_emulator_window()
                 decision = self.runtime.prepare_task_execution(task)
+                if decision == ScriptRuntimeDecision.READY:
+                    self._ocr.wait_ready()
             except Exception as e:
                 self._handle_task_exception(e, task)
                 # 本轮 prepare 失败,重新调度

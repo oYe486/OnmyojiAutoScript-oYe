@@ -105,6 +105,7 @@ class CooperationScheduleTests(unittest.TestCase):
         runner.__dict__['config'] = self.config
         runner.__dict__['device'] = Mock()
         runner.resource_precache_enable = False
+        runner._ocr = Mock()
         runner.startup_task_order = Mock()
         runner.state_queue = None
         runner.is_first_task = False

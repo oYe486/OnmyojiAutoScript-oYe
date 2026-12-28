@@ -22,6 +22,7 @@ class SchedulerBoundary(BaseException):
 class RestartCompatibilityTest(unittest.TestCase):
     def make_runner(self, restart=None):
         runner = Script.__new__(Script)
+        runner._ocr = Mock()
         runner.config_name = 'restart-regression'
         runner.startup_task_order = StartupTaskOrder()
         runner.state_queue = None
