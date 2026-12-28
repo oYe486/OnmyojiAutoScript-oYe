@@ -15,7 +15,7 @@ from module.config.config_menu import ConfigMenu
 from module.config.config_model import ConfigModel
 from module.config.idle import IdleStore
 from module.config.manual import CooperationStore, ManualStore
-from module.config.schedule_edit import apply_schedule, preview_schedule
+from module.config.schedule_edit import apply_schedule
 from module.config.schedule_rules import PROFILES
 from module.config.utils import convert_to_underscore
 
@@ -67,18 +67,15 @@ class ScheduleEditApiTest(unittest.IsolatedAsyncioTestCase):
             await self.app(scope, receive, send)
         return send.await_args_list[0].args[0]['status'], json.loads(send.await_args_list[-1].args[0]['body'])
 
-    async def test_preview_then_save_preserves_existing_plan_and_only_recalculate_draws(self):
+    async def test_save_preserves_existing_plan_and_only_recalculate_draws(self):
         draft = {'timing_rule': '按天定时执行', 'server_update': '09:00:00',
                  'delay_date': '2', 'float_time': '00:03:00'}
         before = self.path.read_bytes()
         with patch('module.config.schedule_edit.datetime', wraps=datetime) as clock, \
                 patch('module.config.schedule_planner.random.randint', return_value=61) as draw:
             clock.now.return_value = datetime(2026, 12, 31, 10)
-            status, preview = await self.request('preview', draft)
-            self.assertEqual(status, 200)
-            self.assertEqual(preview['next_run'], '2027-01-02 09:00:00')
-            self.assertEqual(preview['latest'], '2027-01-02 09:03:00')
-            self.assertTrue(preview['can_recalculate'])
+            status, _ = await self.request('preview', draft)
+            self.assertEqual(status, 404)
             self.assertEqual(self.path.read_bytes(), before)
             self.process.broadcast_state.assert_not_awaited()
             status, saved = await self.request('apply', draft)
@@ -102,11 +99,9 @@ class ScheduleEditApiTest(unittest.IsolatedAsyncioTestCase):
         draft = {'next_run': '2032-01-20 14:00:00', 'success_interval': '00 00:01:00',
                  'float_time': '01:00:00', 'server_update': '12:30:00'}
         with patch('module.config.schedule_planner.random.randint') as draw:
-            for action in ('preview', 'apply'):
-                status, body = await self.request(action, draft)
-                self.assertEqual(status, 200)
-                self.assertEqual(body['next_run'], draft['next_run'])
-                self.assertEqual(body['latest'], draft['next_run'])
+            status, body = await self.request('apply', draft)
+            self.assertEqual(status, 200)
+            self.assertEqual(body['next_run'], draft['next_run'])
             self.assertTrue(await self.router.sync_next_run('offline', 'Pets', '2033-06-01 11:00:00'))
             draw.assert_not_called()
         self.assertEqual(self.read()['pets']['scheduler']['next_run'], '2033-06-01 11:00:00')
@@ -131,14 +126,11 @@ class ScheduleEditApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(before, self.path.read_bytes())
         self.process.broadcast_state.assert_not_awaited()
 
-    async def test_manual_requests_survive_preview_unrelated_saves_and_token_replacement(self):
+    async def test_manual_requests_survive_unrelated_saves_and_token_replacement(self):
         self.write({'pets': {'scheduler': {'enable': True, 'execution_mode': '手动执行'}}})
         self.manual.request('pets')
         self.manual.request('orochi')
         before = self.manual.pending()
-        status, body = await self.request('preview', {'execution_mode': '定时执行'})
-        self.assertEqual(status, 200)
-        self.assertTrue(body['can_recalculate'])
         status, body = await self.request('apply', {'enable': True, 'priority': 2})
         self.assertEqual(status, 200)
         self.assertIsNone(body['next_run'])
@@ -168,10 +160,8 @@ class ScheduleEditApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.read()['pets']['scheduler']['next_run'], '2030-01-02 03:04:05')
 
     async def test_countdown_requires_explicit_time(self):
-        status, body = await self.request('preview', {}, task='KekkaiActivation')
-        self.assertEqual(status, 200)
-        self.assertFalse(body['can_recalculate'])
-        self.assertIsNone(body['next_run'])
+        fields = ConfigModel().script_task('kekkai_activation')['scheduler']
+        self.assertFalse(next(f for f in fields if f['name'] == 'timing_rule')['can_recalculate'])
         self.assertEqual((await self.request('apply', {}, task='KekkaiActivation', recalculate=True))[0], 400)
         with self.assertRaises(HTTPException):
             await self.router.sync_next_run('offline', 'KekkaiActivation')
@@ -180,7 +170,7 @@ class ScheduleEditApiTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(status, 200)
         self.assertEqual(body['next_run'], '2030-08-08 08:00:00')
 
-    async def test_all_menu_task_names_reach_preview_and_apply(self):
+    async def test_all_menu_task_names_reach_apply(self):
         before = self.path.read_bytes()
         tested = set()
         for names in ConfigMenu().menu.values():
@@ -188,10 +178,9 @@ class ScheduleEditApiTest(unittest.IsolatedAsyncioTestCase):
                 key = convert_to_underscore(name)
                 if key not in PROFILES:
                     continue
-                for action in ('preview', 'apply'):
-                    with self.subTest(task=name, action=action):
-                        status, body = await self.request(action, {}, task=name)
-                        self.assertEqual(status, 200, body)
+                with self.subTest(task=name):
+                    status, body = await self.request('apply', {}, task=name)
+                    self.assertEqual(status, 200, body)
                 tested.add(key)
         self.assertEqual(tested, set(PROFILES))
         self.assertEqual(before, self.path.read_bytes())
@@ -230,26 +219,15 @@ class ScheduleEditApiTest(unittest.IsolatedAsyncioTestCase):
         before = self.path.read_bytes()
         for field, value in (('server_update_am', '05:59:59'), ('server_update_am', '18:00:00'),
                              ('server_update_pm', '17:59:59')):
-            for action in ('preview', 'apply'):
-                with self.subTest(field=field, value=value, action=action):
-                    status, _ = await self.request(action, {field: value}, task='WantedQuests')
-                    self.assertEqual(status, 400)
+            with self.subTest(field=field, value=value):
+                status, _ = await self.request('apply', {field: value}, task='WantedQuests')
+                self.assertEqual(status, 400)
         self.assertEqual(before, self.path.read_bytes())
         for field, value in (('server_update_am', '06:00:00'), ('server_update_pm', '18:00:00'),
                              ('server_update_am', '17:59:59'), ('server_update_pm', '23:59:59')):
             status, body = await self.request('apply', {field: value}, task='WantedQuests')
             self.assertEqual(status, 200, body)
             self.assertEqual(self.read()['wanted_quests']['scheduler'][field], value)
-
-    def test_every_registered_task_supports_side_effect_free_preview(self):
-        model = ConfigModel()
-        before = model.model_dump(mode='json')
-        with patch('module.config.schedule_planner.random.randint') as draw:
-            for key in PROFILES:
-                with self.subTest(task=key):
-                    self.assertTrue(preview_schedule(model, key, {}).reason)
-            draw.assert_not_called()
-        self.assertEqual(model.model_dump(mode='json'), before)
 
     def test_migrations_survive_atomic_edit_and_multi_digit_intervals_roundtrip(self):
         self.write({'hunt': {'scheduler': {'success_interval': '08 00:00:00', 'delay_date': 1}},

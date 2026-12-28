@@ -7,6 +7,7 @@ from pydantic import TypeAdapter, ValidationError
 from module.config.config_model import ConfigModel
 from module.config.idle import TIMED, TIME_FIELDS
 from module.config.schedule_planner import Plan, plan_next
+from module.config.schedule_rules import recalculation_blocker
 from module.config.utils import merge_config_changes, update_config_json
 from tasks.Component.config_base import TimeDelta
 
@@ -75,7 +76,7 @@ def _draft(model, key, changes):
     return task.model_copy(update={'scheduler': candidate})
 
 
-def _plan(key, task, changes, recalculate, *, preview):
+def _plan(key, task, changes, recalculate):
     scheduler = task.scheduler
     explicit = 'next_run' in changes
     if explicit and recalculate:
@@ -83,19 +84,14 @@ def _plan(key, task, changes, recalculate, *, preview):
     if scheduler.execution_mode != TIMED:
         if explicit or recalculate:
             raise ValueError('只有定时执行才能指定时间或重新计算')
-        return Plan(None, None, '手动与闲时执行不使用定时计划', False)
+        return Plan(None, '手动与闲时执行不使用定时计划', False)
+    if not recalculate and not explicit:
+        return Plan(scheduler.next_run, scheduler.plan_reason, recalculation_blocker(key) is None)
     plan = plan_next(key, task, datetime.now(), target=scheduler.next_run if explicit else None,
-                     success=None if explicit else True, preview=preview or not recalculate)
+                     success=None if explicit else True)
     if recalculate and not plan.can_recalculate:
         raise ValueError(plan.reason)
-    if not preview and not recalculate and not explicit:
-        # Save the recurring rule without replacing the pending occurrence.
-        return Plan(scheduler.next_run, scheduler.next_run, scheduler.plan_reason, plan.can_recalculate)
     return plan
-
-
-def preview_schedule(model, key, changes, recalculate=False):
-    return _plan(key, _draft(model, key, changes), changes, recalculate, preview=True)
 
 
 def schedule_argument(model, key, name, value):
@@ -116,7 +112,7 @@ def apply_schedule(path, key, changes, recalculate=False):
         previous = getattr(model, key).scheduler
         task = _draft(model, key, changes)
         scheduler = task.scheduler
-        plan = _plan(key, task, changes, recalculate, preview=False)
+        plan = _plan(key, task, changes, recalculate)
         mode_changed = (previous.enable != scheduler.enable or previous.execution_mode != scheduler.execution_mode)
         names = set(changes)
         if recalculate or 'next_run' in names:

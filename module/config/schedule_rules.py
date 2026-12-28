@@ -85,6 +85,12 @@ PROFILES = {
 }
 
 
+def recalculation_blocker(key):
+    if key == 'kekkai_activation':
+        return '需在游戏中读取结界卡剩余时间，或直接指定下次执行时间'
+    return None
+
+
 def scheduler_fields(key, scheduler, fields):
     """通用规则允许前端切换草稿，专用任务不下发无效参数。"""
     profile = PROFILES.get(key)
@@ -114,6 +120,7 @@ def scheduler_fields(key, scheduler, fields):
             item['enumEnum'] = [rule.value for rule in profile.rules]
             item['default'] = profile.default.value
             item['rule_hint'] = profile.hint
+            item['can_recalculate'] = recalculation_blocker(key) is None
         if name in allowed:
             rules = [r.value for r in profile.rules if r in allowed[name] or (
                 r == Rule.TASK and (name in profile.fields or (name == 'float_time' and key != 'kekkai_activation')))]

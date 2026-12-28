@@ -13,8 +13,8 @@ from datetime import datetime, timedelta
 from module.config.capabilities import unavailable_reason
 from module.config.idle import TIME_FIELDS
 from module.config.manual import ManualStore
-from module.config.schedule_edit import apply_schedule, preview_schedule, schedule_argument
-from module.config.schedule_rules import PROFILES
+from module.config.schedule_edit import apply_schedule, schedule_argument
+from module.config.schedule_rules import PROFILES, recalculation_blocker
 from module.config.utils import convert_to_underscore
 
 from module.logger import logger
@@ -340,21 +340,9 @@ def _schedule_target(script_name, task):
 def _schedule_result(plan):
     return {
         'next_run': str(plan.next_run) if plan.next_run is not None else None,
-        'latest': str(plan.latest) if plan.latest is not None else None,
         'reason': plan.reason,
         'can_recalculate': plan.can_recalculate,
     }
-
-
-@script_app.post('/{script_name}/{task}/schedule/preview')
-async def schedule_preview(script_name: str, task: str, draft: ScheduleDraft):
-    name, key, _, _ = _schedule_target(script_name, task)
-    try:
-        return _schedule_result(preview_schedule(mm.config_cache(name).model, key, draft.changes, draft.recalculate))
-    except (ValidationError, OverflowError) as exc:
-        raise HTTPException(status_code=400, detail='配置值或调度时间超出范围') from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @script_app.post('/{script_name}/{task}/schedule/apply')
@@ -484,10 +472,8 @@ async def sync_next_run(script_name: str, task: str, target_dt: str = ''):
     if scheduler.execution_mode != MANUAL:
         try:
             target = datetime.strptime(target_dt, '%Y-%m-%d %H:%M:%S') if target_dt else None
-            if target is None:
-                plan = preview_schedule(config.model, convert_to_underscore(task), {})
-                if not plan.can_recalculate:
-                    raise HTTPException(status_code=400, detail=plan.reason)
+            if target is None and (reason := recalculation_blocker(convert_to_underscore(task))):
+                raise HTTPException(status_code=400, detail=reason)
             config.task_delay(task=task, success=True if target is None else None, target=target)
         except (ValueError, OverflowError) as exc:
             raise HTTPException(status_code=400, detail='下次执行时间无效') from exc

@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from datetime import datetime, time, timedelta
 import random
 
-from module.config.schedule_rules import PROFILES, WEEKLY
+from module.config.schedule_rules import PROFILES, WEEKLY, recalculation_blocker
 from module.config.utils import nearest_future
 from tasks.Component.config_scheduler import ExecutionMode, TimingRule as Rule
 from tasks.Component.config_switch_week import Week
@@ -13,7 +13,6 @@ from tasks.GuildBanquet.config import Weekday
 @dataclass(frozen=True)
 class Plan:
     next_run: datetime | None
-    latest: datetime | None
     reason: str
     can_recalculate: bool = True
 
@@ -137,11 +136,11 @@ def _delay_limit(key, task, now, base):
 
 
 def plan_next(task: str, task_config, now: datetime, *, success=True, target=None,
-              server=True, preview=False) -> Plan:
-    """now 是任务结束或用户重算的本地时刻。预览不抽签，返回最早和最晚时间。"""
+              server=True) -> Plan:
+    """now 是任务结束或用户重算的本地时刻。"""
     s = task_config.scheduler
     if s.execution_mode != ExecutionMode.TIMED:
-        return Plan(None, None, '手动与闲时执行不使用定时计划', False)
+        return Plan(None, '手动与闲时执行不使用定时计划', False)
     if task not in PROFILES:
         raise ValueError(f'未注册定时规则：{task}')
     now = now.replace(microsecond=0)
@@ -156,11 +155,11 @@ def plan_next(task: str, task_config, now: datetime, *, success=True, target=Non
             reason = '任务指定重试时间'
         if planned != value:
             reason += '，顺延至开放时刻'
-        return Plan(planned, planned, reason)
+        return Plan(planned, reason)
     if success is None:
         raise ValueError('请提供任务结果或指定下次执行时间')
-    if task == 'kekkai_activation' and success:
-        return Plan(None, None, '需在游戏中读取结界卡剩余时间，或直接指定下次执行时间', False)
+    if success and (reason := recalculation_blocker(task)):
+        return Plan(None, reason, False)
 
     base, reason = _automatic(task, task_config, now, success, server)
     earliest = _open_time(task, task_config, base)
@@ -169,10 +168,8 @@ def plan_next(task: str, task_config, now: datetime, *, success=True, target=Non
     # 普通失败遵守重试时长。保留有独立重试窗口的活动原有浮动规则。
     jitter = server and (success or task in ('demon_retreat', 'abyss_shadows', 'wanted_quests'))
     maximum = _delay_limit(task, task_config, now, earliest) if jitter else 0
-    if preview:
-        return Plan(earliest, earliest + timedelta(seconds=maximum), reason)
     if maximum:
         delay = random.randint(0, maximum)
         reason += f'，随机延迟 {delay} 秒'
         earliest += timedelta(seconds=delay)
-    return Plan(earliest, earliest, reason)
+    return Plan(earliest, reason)

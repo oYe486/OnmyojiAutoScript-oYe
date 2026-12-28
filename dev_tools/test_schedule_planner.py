@@ -42,6 +42,7 @@ class SchedulePlannerTests(unittest.TestCase):
                 self.assertEqual(fields['enable']['value'], data[key]['scheduler']['enable'])
                 self.assertEqual(PROFILES[key].default, data[key]['scheduler']['timing_rule'])
                 self.assertEqual(fields['timing_rule']['value'], PROFILES[key].default)
+                self.assertEqual(fields['timing_rule']['can_recalculate'], key != 'kekkai_activation')
                 self.assertEqual(fields['timing_rule']['enumEnum'], list(PROFILES[key].rules))
                 for rule in PROFILES[key].rules:
                     task.scheduler.timing_rule = rule
@@ -52,12 +53,9 @@ class SchedulePlannerTests(unittest.TestCase):
                         self.assertEqual('server_update' in visible, rule != Rule.INTERVAL or uses_weekly_clock)
                         self.assertEqual('success_interval' in visible, rule != Rule.DAILY)
                     for success in (True, False):
-                        preview = plan_next(key, task, MONDAY, success=success, preview=True)
                         actual = plan_next(key, task, MONDAY, success=success)
-                        if preview.can_recalculate:
+                        if actual.can_recalculate:
                             self.assertGreater(actual.next_run, MONDAY)
-                            self.assertLessEqual(preview.next_run, actual.next_run)
-                            self.assertLessEqual(actual.next_run, preview.latest)
                         else:
                             self.assertEqual((key, success), ('kekkai_activation', True))
 
@@ -158,13 +156,10 @@ class SchedulePlannerTests(unittest.TestCase):
         s.float_time = time(0, 5)
         end = datetime(2026, 12, 31, 18)
         with patch('module.config.schedule_planner.random.randint', side_effect=lambda a, b: b) as draw:
-            before = plan_next('pets', task, end - timedelta(seconds=1), preview=True)
+            before = plan_next('pets', task, end - timedelta(seconds=1))
             self.assertEqual(before.next_run, datetime(2026, 12, 31, 23, 59, 59))
-            self.assertEqual(before.latest, before.next_run)
-            after = plan_next('pets', task, end, preview=True)
-            self.assertEqual(after.next_run, datetime(2027, 1, 1, 1))
             draw.assert_not_called()
-            self.assertEqual(plan_next('pets', task, end).next_run, after.latest)
+            self.assertEqual(plan_next('pets', task, end).next_run, datetime(2027, 1, 1, 1, 5))
             draw.assert_called_once_with(0, 300)
 
     def test_weekly_call_uses_requested_weekday_instead_of_default_daily_interval(self):
@@ -207,9 +202,12 @@ class SchedulePlannerTests(unittest.TestCase):
         task.scheduler.float_time = time(5)
         for advance, earliest in ((time.min, time(23, 59, 59)), (time(3), time(22, 0, 1))):
             task.frog_boss_config.before_end_frog = advance
-            plan = plan_next('frog_boss', task, MONDAY.replace(hour=21), preview=True)
-            self.assertEqual(plan.next_run, datetime.combine(MONDAY.date(), earliest))
-            self.assertEqual(plan.latest, MONDAY.replace(hour=23, minute=59, second=59))
+            with patch('module.config.schedule_planner.random.randint', return_value=0):
+                plan = plan_next('frog_boss', task, MONDAY.replace(hour=21))
+                self.assertEqual(plan.next_run, datetime.combine(MONDAY.date(), earliest))
+            with patch('module.config.schedule_planner.random.randint', side_effect=lambda a, b: b):
+                plan = plan_next('frog_boss', task, MONDAY.replace(hour=21))
+                self.assertEqual(plan.next_run, MONDAY.replace(hour=23, minute=59, second=59))
 
     def test_dormant_schedules_and_queries_never_write_or_draw(self):
         for mode in ('手动执行', '闲时执行'):
@@ -220,7 +218,7 @@ class SchedulePlannerTests(unittest.TestCase):
                 config = Config('offline')
                 config.task_delay('Pets', success=True)
                 config.task_delay('Pets', target=MONDAY)
-                self.assertFalse(plan_next('pets', config.pets, MONDAY, preview=True).can_recalculate)
+                self.assertFalse(plan_next('pets', config.pets, MONDAY).can_recalculate)
                 config.model.script_task('Pets')
                 write.assert_not_called()
                 draw.assert_not_called()
