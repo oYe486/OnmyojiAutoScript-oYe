@@ -341,20 +341,23 @@ def _schedule_result(plan):
     return {
         'next_run': str(plan.next_run) if plan.next_run is not None else None,
         'reason': plan.reason,
-        'can_recalculate': plan.can_recalculate,
+        'can_recalculate': False,  # 兼容旧版保存响应
     }
 
 
 @script_app.post('/{script_name}/{task}/schedule/apply')
 async def schedule_apply(script_name: str, task: str, draft: ScheduleDraft):
     name, key, path, process = _schedule_target(script_name, task)
+    # Older clients include recalculate=false in every ordinary save.
+    if draft.recalculate:
+        raise HTTPException(status_code=400, detail='请直接指定下次执行时间')
     # A replacement request arriving during the transaction belongs to the
     # new mode. Only the original token may be invalidated by this edit.
     pending = None
     if {'enable', 'execution_mode'} & draft.changes.keys():
         pending = ManualStore(name).snapshot().get(key)
     try:
-        plan, mode_changed = apply_schedule(path, key, draft.changes, draft.recalculate)
+        plan, mode_changed = apply_schedule(path, key, draft.changes)
     except FileNotFoundError as exc:
         raise HTTPException(status_code=404, detail='配置不存在') from exc
     except (ValidationError, OverflowError) as exc:

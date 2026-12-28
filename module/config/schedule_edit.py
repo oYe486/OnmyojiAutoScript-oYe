@@ -7,7 +7,6 @@ from pydantic import TypeAdapter, ValidationError
 from module.config.config_model import ConfigModel
 from module.config.idle import TIMED, TIME_FIELDS
 from module.config.schedule_planner import Plan, plan_next
-from module.config.schedule_rules import recalculation_blocker
 from module.config.utils import merge_config_changes, update_config_json
 from tasks.Component.config_base import TimeDelta
 
@@ -76,22 +75,15 @@ def _draft(model, key, changes):
     return task.model_copy(update={'scheduler': candidate})
 
 
-def _plan(key, task, changes, recalculate):
+def _plan(key, task, changes):
     scheduler = task.scheduler
-    explicit = 'next_run' in changes
-    if explicit and recalculate:
-        raise ValueError('不能同时指定下次执行时间和重新计算')
     if scheduler.execution_mode != TIMED:
-        if explicit or recalculate:
-            raise ValueError('只有定时执行才能指定时间或重新计算')
-        return Plan(None, '手动与闲时执行不使用定时计划', False)
-    if not recalculate and not explicit:
-        return Plan(scheduler.next_run, scheduler.plan_reason, recalculation_blocker(key) is None)
-    plan = plan_next(key, task, datetime.now(), target=scheduler.next_run if explicit else None,
-                     success=None if explicit else True)
-    if recalculate and not plan.can_recalculate:
-        raise ValueError(plan.reason)
-    return plan
+        if 'next_run' in changes:
+            raise ValueError('只有定时执行才能指定下次执行时间')
+        return Plan(None, '手动与闲时执行不使用定时计划')
+    if 'next_run' not in changes:
+        return Plan(scheduler.next_run, scheduler.plan_reason)
+    return plan_next(key, task, datetime.now(), target=scheduler.next_run, success=None)
 
 
 def schedule_argument(model, key, name, value):
@@ -100,7 +92,7 @@ def schedule_argument(model, key, name, value):
     return getattr(task.scheduler, name)
 
 
-def apply_schedule(path, key, changes, recalculate=False):
+def apply_schedule(path, key, changes):
     """Revalidate against the latest JSON inside the lock, including X/Y pairs."""
     plan = None
     mode_changed = False
@@ -112,10 +104,10 @@ def apply_schedule(path, key, changes, recalculate=False):
         previous = getattr(model, key).scheduler
         task = _draft(model, key, changes)
         scheduler = task.scheduler
-        plan = _plan(key, task, changes, recalculate)
+        plan = _plan(key, task, changes)
         mode_changed = (previous.enable != scheduler.enable or previous.execution_mode != scheduler.execution_mode)
         names = set(changes)
-        if recalculate or 'next_run' in names:
+        if 'next_run' in names:
             scheduler.next_run = plan.next_run
             scheduler.plan_reason = plan.reason
             names.update(('next_run', 'plan_reason'))
@@ -126,7 +118,7 @@ def apply_schedule(path, key, changes, recalculate=False):
         stored_key = ('weekly_purchase' if key == 'rich_man' and key not in latest
                       and 'weekly_purchase' in latest else key)
         raw = latest.get(stored_key, {}).get('scheduler', {})
-        if not raw or recalculate or names & (TIME_FIELDS - {'next_run'}):
+        if not raw or names & (TIME_FIELDS - {'next_run'}):
             names.add('timing_rule')
             if 'timing_rule' not in raw:
                 # Persist the fields used by legacy task-specific migrations

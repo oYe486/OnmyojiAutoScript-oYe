@@ -14,7 +14,6 @@ from tasks.GuildBanquet.config import Weekday
 class Plan:
     next_run: datetime | None
     reason: str
-    can_recalculate: bool = True
 
 
 def _seconds(clock: time) -> int:
@@ -137,10 +136,10 @@ def _delay_limit(key, task, now, base):
 
 def plan_next(task: str, task_config, now: datetime, *, success=True, target=None,
               server=True) -> Plan:
-    """now 是任务结束或用户重算的本地时刻。"""
+    """now 是任务结束或指定计划的本地时刻。"""
     s = task_config.scheduler
     if s.execution_mode != ExecutionMode.TIMED:
-        return Plan(None, '手动与闲时执行不使用定时计划', False)
+        return Plan(None, '手动与闲时执行不使用定时计划')
     if task not in PROFILES:
         raise ValueError(f'未注册定时规则：{task}')
     now = now.replace(microsecond=0)
@@ -159,7 +158,7 @@ def plan_next(task: str, task_config, now: datetime, *, success=True, target=Non
     if success is None:
         raise ValueError('请提供任务结果或指定下次执行时间')
     if success and (reason := recalculation_blocker(task)):
-        return Plan(None, reason, False)
+        return Plan(None, reason)
 
     base, reason = _automatic(task, task_config, now, success, server)
     earliest = _open_time(task, task_config, base)

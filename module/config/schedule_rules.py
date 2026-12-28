@@ -120,7 +120,7 @@ def scheduler_fields(key, scheduler, fields):
             item['enumEnum'] = [rule.value for rule in profile.rules]
             item['default'] = profile.default.value
             item['rule_hint'] = profile.hint
-            item['can_recalculate'] = recalculation_blocker(key) is None
+            item['can_recalculate'] = False  # 旧版前端据此隐藏重算按钮
         if name in allowed:
             rules = [r.value for r in profile.rules if r in allowed[name] or (
                 r == Rule.TASK and (name in profile.fields or (name == 'float_time' and key != 'kekkai_activation')))]

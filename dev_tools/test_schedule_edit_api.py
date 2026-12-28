@@ -1,7 +1,6 @@
 """Offline HTTP contract and atomic schedule edits using a temporary configuration."""
 import json
 import unittest
-from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -54,26 +53,27 @@ class ScheduleEditApiTest(unittest.IsolatedAsyncioTestCase):
     def read(self):
         return json.loads(self.path.read_text(encoding='utf-8'))
 
-    async def request(self, action, changes, *, task='Pets', recalculate=False):
+    async def request(self, action, changes, *, task='Pets', recalculate=None):
         # Exercise JSON parsing, route registration, response serialization and
         # HTTP error details without binding a socket or starting a manager.
         scope = {'type': 'http', 'http_version': '1.1', 'method': 'POST', 'scheme': 'http',
                  'path': f'/offline/{task}/schedule/{action}', 'query_string': b'',
                  'headers': [(b'content-type', b'application/json')]}
-        payload = json.dumps({'changes': changes, 'recalculate': recalculate}).encode()
+        body = {'changes': changes}
+        if recalculate is not None:
+            body['recalculate'] = recalculate
+        payload = json.dumps(body).encode()
         receive = AsyncMock(return_value={'type': 'http.request', 'body': payload})
         send = AsyncMock()
         with patch('module.server.api_logger.log_http_access'):
             await self.app(scope, receive, send)
         return send.await_args_list[0].args[0]['status'], json.loads(send.await_args_list[-1].args[0]['body'])
 
-    async def test_save_preserves_existing_plan_and_only_recalculate_draws(self):
+    async def test_save_preserves_existing_plan_and_rejects_legacy_recalculation(self):
         draft = {'timing_rule': '按天定时执行', 'server_update': '09:00:00',
                  'delay_date': '2', 'float_time': '00:03:00'}
         before = self.path.read_bytes()
-        with patch('module.config.schedule_edit.datetime', wraps=datetime) as clock, \
-                patch('module.config.schedule_planner.random.randint', return_value=61) as draw:
-            clock.now.return_value = datetime(2026, 12, 31, 10)
+        with patch('module.config.schedule_planner.random.randint') as draw:
             status, _ = await self.request('preview', draft)
             self.assertEqual(status, 404)
             self.assertEqual(self.path.read_bytes(), before)
@@ -87,13 +87,16 @@ class ScheduleEditApiTest(unittest.IsolatedAsyncioTestCase):
             self.assertTrue(self.read()['legacy_task']['untouched'])
             self.process.broadcast_state.assert_awaited_once()
             draw.assert_not_called()
-            status, recalculated = await self.request('apply', {}, recalculate=True)
-            self.assertEqual(recalculated['next_run'], '2027-01-02 09:01:01')
-            saved = self.read()['pets']['scheduler']
-            self.assertEqual(saved['next_run'], recalculated['next_run'])
-            self.assertEqual(saved['plan_reason'], recalculated['reason'])
-            self.assertTrue(saved['enable'])
-            draw.assert_called_once_with(0, 180)
+            before = self.path.read_bytes()
+            status, _ = await self.request('apply', {'enable': False}, recalculate=True)
+            self.assertEqual(status, 400)
+            self.assertEqual(self.path.read_bytes(), before)
+            self.process.broadcast_state.assert_awaited_once()
+            status, legacy = await self.request('apply', {'priority': 2}, recalculate=False)
+            self.assertEqual(status, 200)
+            self.assertEqual(legacy['next_run'], saved['next_run'])
+            self.assertFalse(legacy['can_recalculate'])
+            draw.assert_not_called()
 
     async def test_one_off_target_is_not_shortened_or_randomized(self):
         draft = {'next_run': '2032-01-20 14:00:00', 'success_interval': '00 00:01:00',

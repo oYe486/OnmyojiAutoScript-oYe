@@ -42,7 +42,7 @@ class SchedulePlannerTests(unittest.TestCase):
                 self.assertEqual(fields['enable']['value'], data[key]['scheduler']['enable'])
                 self.assertEqual(PROFILES[key].default, data[key]['scheduler']['timing_rule'])
                 self.assertEqual(fields['timing_rule']['value'], PROFILES[key].default)
-                self.assertEqual(fields['timing_rule']['can_recalculate'], key != 'kekkai_activation')
+                self.assertFalse(fields['timing_rule']['can_recalculate'])
                 self.assertEqual(fields['timing_rule']['enumEnum'], list(PROFILES[key].rules))
                 for rule in PROFILES[key].rules:
                     task.scheduler.timing_rule = rule
@@ -54,7 +54,7 @@ class SchedulePlannerTests(unittest.TestCase):
                         self.assertEqual('success_interval' in visible, rule != Rule.DAILY)
                     for success in (True, False):
                         actual = plan_next(key, task, MONDAY, success=success)
-                        if actual.can_recalculate:
+                        if actual.next_run is not None:
                             self.assertGreater(actual.next_run, MONDAY)
                         else:
                             self.assertEqual((key, success), ('kekkai_activation', True))
@@ -218,7 +218,7 @@ class SchedulePlannerTests(unittest.TestCase):
                 config = Config('offline')
                 config.task_delay('Pets', success=True)
                 config.task_delay('Pets', target=MONDAY)
-                self.assertFalse(plan_next('pets', config.pets, MONDAY).can_recalculate)
+                self.assertIsNone(plan_next('pets', config.pets, MONDAY).next_run)
                 config.model.script_task('Pets')
                 write.assert_not_called()
                 draw.assert_not_called()
