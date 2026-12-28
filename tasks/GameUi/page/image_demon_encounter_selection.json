@@ -1,0 +1,12 @@
+[
+  {
+    "itemName": "demon_encounter_real_world",
+    "imageName": "page_demon_encounter_real_world.png",
+    "roiFront": "991,488,110,30",
+    "roiBack": "975,475,145,60",
+    "method": "Template matching",
+    "threshold": 0.9,
+    "profile": "High",
+    "description": "逢魔选择页现世逢魔入口"
+  }
+]

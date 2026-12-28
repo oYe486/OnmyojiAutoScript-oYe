@@ -1,0 +1,9 @@
+[
+  {
+    "itemName": "yao_notices",
+    "roiFront": "515,507,90,37",
+    "roiBack": "520,193,80,35",
+    "mode": "default",
+    "description": "在通知列表内向下翻页"
+  }
+]

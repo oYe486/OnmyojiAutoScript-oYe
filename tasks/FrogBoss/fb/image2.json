@@ -1,0 +1,52 @@
+[
+  {
+    "itemName": "frog_boss_enter",
+    "imageName": "fb_frog_boss_enter.png",
+    "roiFront": "1188,303,36,38",
+    "roiBack": "1169,203,78,320",
+    "method": "Template matching",
+    "threshold": 0.7,
+    "profile": "Default",
+    "description": "右侧呱老板"
+  },
+  {
+    "itemName": "frog_boss_rest",
+    "imageName": "fb_frog_boss_rest.png",
+    "roiFront": "582,267,309,98",
+    "roiBack": "582,267,309,98",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "profile": "Default",
+    "description": "休息中"
+  },
+  {
+    "itemName": "frog_check",
+    "imageName": "fb_frog_check.png",
+    "roiFront": "664,31,148,65",
+    "roiBack": "551,4,371,145",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "profile": "Default",
+    "description": "竞猜主页面"
+  },
+  {
+    "itemName": "frog_mall",
+    "imageName": "fb_frog_mall.png",
+    "roiFront": "189,60,202,57",
+    "roiBack": "125,13,371,145",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "profile": "High",
+    "description": "商店"
+  },
+  {
+    "itemName": "forg_mall_close",
+    "imageName": "fb_forg_mall_close.png",
+    "roiFront": "1089,114,43,41",
+    "roiBack": "1067,84,83,89",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "profile": "High",
+    "description": "商店关闭"
+  }
+]

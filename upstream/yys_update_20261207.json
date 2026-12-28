@@ -1,0 +1,49 @@
+{
+  "upstream_url": "https://gitee.com/pattering-rain/yys.git",
+  "branch": "run_now",
+  "commits": [
+    "08d21318d719231e1deef9498ee0145ec4ee2a25",
+    "6cefb14549ba08269e951c48d2d1a4776ea8f5d0",
+    "64ef0c0aa255e1b33a289abfab4aa4731fce1eb4"
+  ],
+  "removed_templates": [
+    "tasks/ActivityCommon/A-爬塔/a1.png"
+  ],
+  "assets": [
+    {
+      "source": "tasks/Restart/login/login_login_8.png",
+      "target": "tasks/Restart/login/login_login_8_compact.png",
+      "sha256": "e72d63c5950952ceff6b8f35ce33c7c4828af65f9e48756c3be2ffd776f1f6dc"
+    },
+    {
+      "source": "tasks/ActivityCommon/A-爬塔/a2.png",
+      "target": "tasks/ActivityCommon/A-爬塔/a2.png",
+      "sha256": "96b64ffa1892ba92ead831ea334b4da479fddec7d0a7c0a5a706a366b0d8cac3"
+    },
+    {
+      "source": "tasks/ActivityCommon/A-爬塔/a3.png",
+      "target": "tasks/ActivityCommon/A-爬塔/a3.png",
+      "sha256": "c334b8c7b4452bc04fa7240919641db880373642dc5879bf923218f6c55617b0"
+    },
+    {
+      "source": "tasks/ActivityCommon/A-首领/a1.png",
+      "target": "tasks/ActivityCommon/A-首领/a1.png",
+      "sha256": "de396fe480f8105d7688d6e09f2a9c70f673d8a33223467f2955357ae51cb104"
+    },
+    {
+      "source": "tasks/ActivityCommon/A-首领/a3.png",
+      "target": "tasks/ActivityCommon/A-首领/a3.png",
+      "sha256": "c334b8c7b4452bc04fa7240919641db880373642dc5879bf923218f6c55617b0"
+    },
+    {
+      "source": "tasks/WantedQuests/wq/wq_wq_seal.png",
+      "target": "tasks/WantedQuests/wq/wq_wq_seal_compact.png",
+      "sha256": "1157330691d82a21682a36d6ad99e04b43b4e3ebbde5732bf034c3a564074adc"
+    },
+    {
+      "source": "tasks/WantedQuests/wq/wq_wq_done.png",
+      "target": "tasks/WantedQuests/wq/wq_wq_done_compact.png",
+      "sha256": "1b665504aaca2b4f591f7771311a5b4e7214dcc1788cd883b9566ab1de36190b"
+    }
+  ]
+}

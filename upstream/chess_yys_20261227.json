@@ -1,0 +1,115 @@
+{
+  "upstream_url": "https://gitee.com/pattering-rain/yys.git",
+  "upstream_branch": "run_now",
+  "upstream_commit": "95deac5f4787d785429e146794bba175065c0e2e",
+  "verified_on": "2026-12-27",
+  "trees": {
+    "tasks/Chess": {
+      "git_tree": "e594546c3d31480646b02e19f9a4966c1c6aa4e0",
+      "files": 396
+    }
+  },
+  "shared_rules": {
+    "tasks/GameUi/assets.py": [
+      "I_CHECK_CHESS",
+      "I_ENTERTAINMENT_GOTO_CHESS",
+      "I_CHECK_CHESS_BATTLE",
+      "I_CHESS_EXIT",
+      "I_CHESS_EXIT_SQUARE",
+      "I_CHESS_EXIT_CONFIRM",
+      "I_CHESS_EXIT_CANCEL",
+      "I_CHESS_EXIT_TO_LOBBY",
+      "I_CHESS_EXIT_TO_LOBBY_2",
+      "I_CHESS_SHARE",
+      "I_CHECK_CHESS_RANK",
+      "I_CHESS_RANK_GOTO_LOBBY"
+    ]
+  },
+  "files": {
+    "tasks/GameUi/page/image_chess.json": {
+      "upstream_sha256": "128aed61acd0dbedc71643088641ab92f772554ff779499611ef2b9573c34704"
+    },
+    "tasks/GameUi/page/page_check_chess.png": {
+      "upstream_sha256": "e4503637340a31b3cc403b41275cdca7ef3d12aa9ff2a7ea350af3eb8fbf1efd"
+    },
+    "tasks/GameUi/page/page_check_chess_battle.png": {
+      "upstream_sha256": "ba638a813c7c8a59e18511dce28f8bc93bff76718ef0f8c55bd17ed604fce851"
+    },
+    "tasks/GameUi/page/page_check_chess_rank.png": {
+      "upstream_sha256": "30995dd20360d0691c6b84f1f07bc46d1d6ad9970a1a5977c7786158657b0e09"
+    },
+    "tasks/GameUi/page/page_chess_exit.png": {
+      "upstream_sha256": "9708868e98bd3f468d9094958b048ff49134025cdc20793ca8ee52e4ba9dc6f9"
+    },
+    "tasks/GameUi/page/page_chess_exit_cancel.png": {
+      "upstream_sha256": "ba95500b0f7342b0b34fb100fc56d53ba72ecdfe35420799d65e23f7d87bcfbe"
+    },
+    "tasks/GameUi/page/page_chess_exit_confirm.png": {
+      "upstream_sha256": "5cecca7bcdef10b9fa9d4aa32367a63e85c8eff709b302e32489c2feb7d3d35b"
+    },
+    "tasks/GameUi/page/page_chess_exit_square.png": {
+      "upstream_sha256": "95c52982fd6be598b26f20adce3d5ea9cfab8d1c77ff4f81e8281e37683111d0"
+    },
+    "tasks/GameUi/page/page_chess_exit_to_lobby.png": {
+      "upstream_sha256": "b41f29560a74ec8b86eb2a0fb325538754c1a58ec08f019997bee197f8d66465"
+    },
+    "tasks/GameUi/page/page_chess_exit_to_lobby_2.png": {
+      "upstream_sha256": "e7f596ea5219bbf1d601b1b94f89b0695ee08fe4b4574ee768391bf58d24324f"
+    },
+    "tasks/GameUi/page/page_chess_rank_goto_lobby.png": {
+      "upstream_sha256": "e2b757633b95b3c638cdcc32603ad7b4eb205971313525c1d880c36a37d4d4dc"
+    },
+    "tasks/GameUi/page/page_chess_share.png": {
+      "upstream_sha256": "625e70093190ed227487b9966903b691cb6df3b48a724c744d6e6bc7dc615d5e"
+    },
+    "tasks/GameUi/page/page_entertainment_goto_chess.png": {
+      "upstream_sha256": "f8fac9cb07f4ef6a454681ca52f468ec6de74c7444fd06c24b432171373a25d6"
+    },
+    "tests/assets/chess_exit_round_ui_1280x720.png": {
+      "upstream_sha256": "144fe9189e1daf49908e5f51cc518ea8210b17efc5edb9ff2b4029c9ca02e34c"
+    },
+    "tests/assets/chess_exit_ui_1280x720.png": {
+      "upstream_sha256": "97a6d9c8bfb9babb2c57ccb075a6e79812bb75c06e49a147ba01f2285580ab08"
+    },
+    "tests/assets/chess_lobby_rank_popup_1280x720.png": {
+      "upstream_sha256": "e70faeeb8344f9afefb9483cdedf3f7db55856aa4542ce86ad9c7f65c99ae138"
+    },
+    "tests/assets/chess_lobby_weekly_coin_full_1280x720.png": {
+      "upstream_sha256": "db187a821a62c05f619593e9eaee5e689751d671458713666b7126183d9dcb9f"
+    },
+    "tests/assets/chess_rank4_result_1280x720.png": {
+      "upstream_sha256": "ae51cb070d0c785c98b47bbd9b8db5ede9305fac24beab21406afcf1118332f3"
+    },
+    "tests/assets/chess_rank6_reward_summary_1280x720.png": {
+      "upstream_sha256": "e469736ddc6107e1fc528fd33d2d64faac77a769f28b6ca1a50fcd56ff95fe7d"
+    },
+    "tests/assets/chess_rank7_result_1280x720.png": {
+      "upstream_sha256": "db1445702d90a4f866bc5830893490639445f08960fd688fbab772873c080c7f"
+    },
+    "tests/assets/chess_rank8_result_1280x720.png": {
+      "upstream_sha256": "53c8c9666570c3166c6df9c2d19681ce545fa7e3bd8457fa67cd1e6b06d1d03b"
+    },
+    "tests/assets/chess_rank_progress_1280x720.png": {
+      "upstream_sha256": "f582f2a8a0d966b6dd79db9e7385b151aa5a5f265a80466908cdb0a215808b80"
+    },
+    "tests/assets/chess_reward_popup_1280x720.png": {
+      "upstream_sha256": "00f11f1653da643907f06cd1c97c1f5a363c23793951ee51198bbff2de51cf44"
+    },
+    "tests/test_chess_desktop_window_drag.py": {
+      "local_path": "dev_tools/test_chess_desktop_window_drag.py",
+      "upstream_sha256": "f1b815c65e960ef6233d3fb2abe0cba93d1dd9973af58aa2b3363bb22b093007"
+    },
+    "tests/test_chess_exit_result_recovery.py": {
+      "local_path": "dev_tools/test_chess_exit_result_recovery.py",
+      "upstream_sha256": "8ec873ed9d7ec605b07f77a6f3559df75a026be0b186e59ddd32cb6dabcbc665"
+    },
+    "tests/test_chess_exit_ui_templates.py": {
+      "local_path": "dev_tools/test_chess_exit_ui_templates.py",
+      "upstream_sha256": "ae75767ab18f6162c45061b37dc2dbfc4979f75c4ca969f1fb47c91aeced1512"
+    },
+    "tests/test_chess_lobby_return_and_coin.py": {
+      "local_path": "dev_tools/test_chess_lobby_return_and_coin.py",
+      "upstream_sha256": "82cb5f7e3f0c28c32bd6576ae5d6145f10234106b981ae10cf96e2bdd01304c3"
+    }
+  }
+}

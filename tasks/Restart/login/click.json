@@ -1,0 +1,14 @@
+[
+  {
+    "itemName": "login_enter_game",
+    "roiFront": "558,574,154,49",
+    "roiBack": "558,574,154,49",
+    "description": "确认登录页16+图标后点击进入游戏"
+  },
+  {
+    "itemName": "login_ensure_login_character_in_same_svr",
+    "roiFront": "600,240,500,400",
+    "roiBack": "600,240,500,400",
+    "description": "相同服务器多个角色选择界面,点击空白区域 登录"
+  }
+]

@@ -1,0 +1,584 @@
+# This Python file uses the following encoding: utf-8
+# @author runhey
+# github https://github.com/runhey
+import asyncio
+import json
+from urllib.parse import quote
+
+from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi.responses import Response, StreamingResponse
+from fastapi import WebSocket, WebSocketDisconnect
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, TypeAdapter, ValidationError
+from datetime import datetime, timedelta
+from module.config.capabilities import unavailable_reason
+from module.config.idle import TIME_FIELDS
+from module.config.manual import ManualStore
+from module.config.schedule_edit import apply_schedule, preview_schedule, schedule_argument
+from module.config.schedule_rules import PROFILES
+from module.config.utils import convert_to_underscore
+
+from module.logger import logger
+from module.server.api_logger import ApiLoggingRoute, log_ws_event
+from module.server.config_manager import (
+    ConfigAlreadyExistsError,
+    ConfigJsonError,
+    ConfigManager,
+    ConfigNameError,
+    ConfigNotFoundError,
+    ConfigTaskError,
+    ConfigValidationError,
+)
+from module.server.main_manager import mm
+from module.server.script_process import ScriptProcess, ScriptState
+from module.server.setting import State
+
+from tasks.Component.config_base import TimeDelta
+
+
+script_app = APIRouter(route_class=ApiLoggingRoute)
+
+
+@script_app.get('/test')
+async def script_test():
+    return 'success'
+
+@script_app.get('/script_menu')
+async def script_menu():
+    return mm.config_cache('template').gui_menu_list
+# ----------------------------------   配置文件管理   ----------------------------------
+@script_app.get('/config_list')
+async def config_list():
+    return mm.all_script_files()
+
+@script_app.post('/config_copy')
+async def config_copy(file: str, template: str = 'template'):
+    try:
+        mm.copy(file, template)
+    except ConfigNameError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    return mm.all_script_files()
+
+@script_app.get('/config_new_name')
+async def config_new_name():
+    return mm.generate_script_name()
+
+@script_app.get('/config_all')
+async def config_all():
+    return mm.all_json_file()
+
+
+@script_app.post('/config/import')
+async def config_import(name: str = Form(...), file: UploadFile = File(...)):
+    """
+    导入脚本配置文件，上传文件名不会作为落盘名称。
+    """
+    try:
+        raw = await file.read()
+        try:
+            text = raw.decode('utf-8')
+        except UnicodeDecodeError as e:
+            raise ConfigJsonError(f'Config file must be UTF-8 JSON: {e}') from e
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as e:
+            raise ConfigJsonError(f'Config JSON parse failed: {e}') from e
+
+        config_name = mm.import_config(name, data)
+        mm.add_script_file(config_name)
+        return {"name": config_name, "file": f"{config_name}.json"}
+    except ConfigAlreadyExistsError as e:
+        raise HTTPException(status_code=409, detail=str(e))
+    except ConfigValidationError as e:
+        raise HTTPException(
+            status_code=400,
+            detail={"message": str(e), "fields": e.fields},
+        )
+    except (ConfigNameError, ConfigJsonError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@script_app.get('/config/export')
+async def config_export(name: str):
+    """
+    导出脱敏后的脚本配置文件。
+    """
+    try:
+        config_name, data = mm.load_config_for_export(name)
+    except ConfigNameError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except ConfigNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except ConfigJsonError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    redacted = ConfigManager.redact_config(data)
+    content = json.dumps(redacted, indent=2, ensure_ascii=False, sort_keys=False, default=str)
+    filename = f"{config_name}.json"
+    quoted_filename = quote(filename, safe='')
+    fallback_filename = "config.json"
+    return Response(
+        content=content,
+        media_type='application/json; charset=utf-8',
+        headers={
+            'Content-Disposition': f"attachment; filename=\"{fallback_filename}\"; filename*=UTF-8''{quoted_filename}",
+            'Cache-Control': 'no-store',
+        },
+    )
+
+
+@script_app.post('/config/task/import')
+async def config_task_import(
+    config_name: str = Form(...),
+    task_name: str = Form(...),
+    json_text: str | None = Form(None),
+    file: UploadFile | None = File(None),
+):
+    """
+    导入单个任务配置 JSON，内容必须是 {"task_key": {...}}。
+    """
+    try:
+        file_content = await file.read() if file is not None else None
+        data = mm.parse_task_json_source(json_text=json_text, file_content=file_content)
+        config_name, task_key = mm.import_task_config(config_name, task_name, data)
+        return {
+            "config_name": config_name,
+            "task_name": task_key,
+            "file": f"{config_name}.json",
+            "updated": True,
+        }
+    except ConfigValidationError as e:
+        raise HTTPException(
+            status_code=400,
+            detail={"message": str(e), "fields": e.fields},
+        )
+    except ConfigNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except (ConfigNameError, ConfigJsonError, ConfigTaskError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@script_app.get('/config/task/export')
+async def config_task_export(config_name: str, task_name: str):
+    """
+    导出脱敏后的单个任务配置 JSON 文件。
+    """
+    try:
+        config_name, task_key, data = mm.load_task_for_export(config_name, task_name)
+    except ConfigNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except (ConfigNameError, ConfigJsonError, ConfigTaskError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+    content = json.dumps(data, indent=2, ensure_ascii=False, sort_keys=False, default=str)
+    filename = f"{config_name}-{task_key}.json"
+    quoted_filename = quote(filename, safe='')
+    fallback_filename = "task.json"
+    return Response(
+        content=content,
+        media_type='application/json; charset=utf-8',
+        headers={
+            'Content-Disposition': f"attachment; filename=\"{fallback_filename}\"; filename*=UTF-8''{quoted_filename}",
+            'Cache-Control': 'no-store',
+        },
+    )
+
+
+@script_app.get('/config/task/copy-json')
+async def config_task_copy_json(config_name: str, task_name: str):
+    """
+    复制单个任务配置 JSON，返回未脱敏普通 JSON。
+    """
+    try:
+        _, _, data = mm.load_task_for_transfer(config_name, task_name)
+        return data
+    except ConfigNotFoundError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except (ConfigNameError, ConfigJsonError, ConfigTaskError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@script_app.put('/config')
+async def config_rename(old_name: str = '', new_name: str = ''):
+    """
+    update config name
+    :param old_name: old config name
+    :param new_name: new config name
+    :return: True or False
+    """
+    try:
+        old_name = ConfigManager.validate_config_name(old_name, allow_template=False)
+        new_name = ConfigManager.validate_config_name(new_name, allow_template=False)
+        old_path = ConfigManager.config_path(old_name)
+        new_path = ConfigManager.config_path(new_name)
+    except ConfigNameError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if old_name == new_name:
+        return False
+    if not old_path.exists() or new_path.exists():
+        raise HTTPException(status_code=400, detail='Rename failed')
+    process = mm.script_process.get(old_name)
+    if process is not None and getattr(process, 'retiring', False):
+        raise HTTPException(status_code=409, detail='Config operation in progress')
+    if process is not None:
+        process.retiring = True
+    try:
+        if process is not None:
+            await process.stop()
+        if not mm.rename(old_name, new_name):
+            raise HTTPException(status_code=400, detail='Rename failed')
+        from module.config.manual import ManualStore
+        ManualStore(old_name).clear()
+        ManualStore(new_name).clear()
+        mm.script_process.pop(old_name, None)
+    finally:
+        if process is not None and mm.script_process.get(old_name) is process:
+            process.retiring = False
+    return True
+
+
+@script_app.delete('/config')
+async def config_delete(name: str = ''):
+    """
+    delete config file
+    :param name: config name
+    :return: True or False
+    """
+    try:
+        name = ConfigManager.validate_config_name(name, allow_template=False)
+        path = ConfigManager.config_path(name)
+    except ConfigNameError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not path.exists():
+        raise HTTPException(status_code=400, detail='Delete failed')
+    process = mm.script_process.get(name)
+    if process is not None and getattr(process, 'retiring', False):
+        raise HTTPException(status_code=409, detail='Config operation in progress')
+    if process is not None:
+        process.retiring = True
+    try:
+        if process is not None:
+            await process.stop()
+        if not mm.delete(name):
+            raise HTTPException(status_code=400, detail='Delete failed')
+        from module.config.manual import ManualStore
+        ManualStore(name).clear()
+        mm.script_process.pop(name, None)
+    finally:
+        if process is not None and mm.script_process.get(name) is process:
+            process.retiring = False
+    return True
+
+
+@script_app.put('/config/task/copy')
+async def task_copy(task_name: str, dest_config_name: str, source_config_name: str):
+    if dest_config_name not in mm.script_process or source_config_name not in mm.script_process:
+        return False
+    source_task = getattr(mm.config_cache(source_config_name).model, convert_to_underscore(task_name), None)
+    if source_task is None:
+        return False
+    return mm.config_cache(dest_config_name).model.copy_script_task(task_name, source_task)
+
+
+@script_app.put('/config/task/group/copy')
+async def task_group_copy(task_name: str, group_name: str, dest_config_name: str, source_config_name: str):
+    if dest_config_name not in mm.script_process or source_config_name not in mm.script_process:
+        return False
+    source_task = getattr(mm.config_cache(source_config_name).model, convert_to_underscore(task_name), None)
+    if source_task is None:
+        return False
+    return mm.config_cache(dest_config_name).model.copy_task_group(task_name, group_name, source_task)
+
+
+# ---------------------------------   脚本实例管理   ----------------------------------
+@script_app.get('/{script_name}/start')
+async def script_start(script_name: str):
+    if script_name not in mm.script_process:
+        mm.script_process[script_name] = ScriptProcess(script_name)
+    await mm.script_process[script_name].start()
+    return
+
+@script_app.get('/{script_name}/stop')
+async def script_stop(script_name: str):
+    if script_name not in mm.script_process:
+        logger.warning(f'[{script_name}] script process does not exist')
+        return
+    await mm.script_process[script_name].stop()
+    from module.config.idle import IdleStore
+    IdleStore(script_name).session(reset=True)
+    from module.config.manual import ManualStore
+    ManualStore(script_name).clear()
+    return
+
+@script_app.get('/{script_name}/{task}/args')
+async def script_task(script_name: str, task: str):
+    return mm.config_cache(script_name).model.script_task(task)
+
+
+class ScheduleDraft(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    changes: dict = Field(default_factory=dict)
+    recalculate: StrictBool = False
+
+
+def _schedule_target(script_name, task):
+    try:
+        name = ConfigManager.validate_config_name(script_name, allow_template=False)
+        path = ConfigManager.config_path(name)
+        key = ConfigManager.validate_task_key(task)
+    except (ConfigNameError, ConfigTaskError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if unavailable_reason(key) or key not in PROFILES:
+        raise HTTPException(status_code=400, detail='该任务不支持调度')
+    process = mm.script_process.get(name)
+    if process is None or not path.is_file():
+        raise HTTPException(status_code=404, detail='配置不存在')
+    if getattr(process, 'retiring', False) or State.project_updating:
+        raise HTTPException(status_code=409, detail='配置正在管理或项目正在更新')
+    return name, key, path, process
+
+
+def _schedule_result(plan):
+    return {
+        'next_run': str(plan.next_run) if plan.next_run is not None else None,
+        'latest': str(plan.latest) if plan.latest is not None else None,
+        'reason': plan.reason,
+        'can_recalculate': plan.can_recalculate,
+    }
+
+
+@script_app.post('/{script_name}/{task}/schedule/preview')
+async def schedule_preview(script_name: str, task: str, draft: ScheduleDraft):
+    name, key, _, _ = _schedule_target(script_name, task)
+    try:
+        return _schedule_result(preview_schedule(mm.config_cache(name).model, key, draft.changes, draft.recalculate))
+    except (ValidationError, OverflowError) as exc:
+        raise HTTPException(status_code=400, detail='配置值或调度时间超出范围') from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@script_app.post('/{script_name}/{task}/schedule/apply')
+async def schedule_apply(script_name: str, task: str, draft: ScheduleDraft):
+    name, key, path, process = _schedule_target(script_name, task)
+    # A replacement request arriving during the transaction belongs to the
+    # new mode. Only the original token may be invalidated by this edit.
+    pending = None
+    if {'enable', 'execution_mode'} & draft.changes.keys():
+        pending = ManualStore(name).snapshot().get(key)
+    try:
+        plan, mode_changed = apply_schedule(path, key, draft.changes, draft.recalculate)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail='配置不存在') from exc
+    except (ValidationError, OverflowError) as exc:
+        raise HTTPException(status_code=400, detail='配置值或调度时间超出范围') from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if pending and mode_changed:
+        ManualStore(name).consume(key, pending[0])
+    await process.broadcast_state({'schedule': mm.config_cache(name).get_schedule_data()})
+    return {'saved': True, **_schedule_result(plan)}
+
+
+@script_app.put('/{script_name}/{task}/{group}/{argument}/value')
+async def script_task(script_name: str, task: str, group: str, argument: str, types: str, value):
+    if convert_to_underscore(group) == 'scheduler':
+        key = convert_to_underscore(task)
+        if unavailable_reason(key) or key not in PROFILES:
+            return False
+        name = convert_to_underscore(argument)
+        if name in TIME_FIELDS:
+            # The old PUT must persist an inferred rule together with its
+            # dependencies, just like the batch editor.
+            result = await schedule_apply(script_name, task, ScheduleDraft(changes={name: value}))
+            return result['saved']
+        config = mm.config_cache(script_name)
+        try:
+            value = schedule_argument(config.model, key, name, value)
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        pending = None
+        if name in ('execution_mode', 'enable') and getattr(getattr(config.model, key).scheduler, name) != value:
+            pending = config.manual_store.snapshot().get(key)
+        saved = config.model.script_set_arg(task, group, argument, value)
+        if saved:
+            if pending:
+                config.manual_store.consume(key, pending[0])
+            process = mm.script_process.get(script_name)
+            if process is not None:
+                await process.broadcast_state({'schedule': config.get_schedule_data()})
+        return saved
+
+    try:
+        match types:
+            case 'meta_demon_bosses':
+                import json
+                value = json.loads(value) if isinstance(value, str) else value
+                if not isinstance(value, list):
+                    raise ValueError('特定鬼王配置必须为列表')
+            case 'multi_enum':
+                from module.config.multi_select import normalize_multi_select
+                value = normalize_multi_select(value)
+            case 'integer':
+                value = int(value)
+            case 'number':
+                value = float(value)
+            case 'boolean':
+                if isinstance(value, str):
+                    logger.warning(f'[{script_name}] script argument {argument} value is string, try to convert to bool')
+                    if value.lower() in ['true', '1']:
+                        value = True
+                    elif value.lower() in ['false', '0']:
+                        value = False
+                value = bool(value)
+            case 'string':
+                pass
+            case 'date_time':
+                value = datetime.strptime(value, '%Y-%m-%d %H:%M:%S')
+            case 'time_delta':
+                value = TypeAdapter(TimeDelta).validate_python(value)
+            case 'time':
+                value = datetime.strptime(value, '%H:%M:%S').time()
+            case _: pass
+    except Exception as e:
+        # 类型不正确
+        raise HTTPException(status_code=400, detail=f'Argument type error: {e}')
+    return mm.config_cache(script_name).model.script_set_arg(task, group, argument, value)
+
+
+@script_app.post('/{script_name}/{task}/run_now')
+async def run_now(script_name: str, task: str):
+    reason = unavailable_reason(task)
+    if reason:
+        raise HTTPException(status_code=409, detail=reason)
+    from module.config.manual import MANUAL
+    from module.config.idle import IDLE
+    process = mm.script_process.get(script_name)
+    if process is None:
+        return False
+    if getattr(process, 'retiring', False) or State.project_updating:
+        raise HTTPException(status_code=409, detail='配置正在管理或项目正在更新')
+    config = mm.config_cache(script_name)
+    key = convert_to_underscore(task)
+    scheduler = getattr(getattr(config.model, key, None), 'scheduler', None)
+    if scheduler is None or not scheduler.enable or scheduler.execution_mode == IDLE:
+        return False
+    if scheduler.execution_mode == MANUAL:
+        config.manual_store.request(key)
+        logger.info(f'[手动] {script_name} 已登记 {task} 的立即执行请求')
+    elif not config.model.script_set_arg(task, 'scheduler', 'next_run', datetime.now() - timedelta(seconds=1)):
+        return False
+    await process.broadcast_state({'schedule': config.get_schedule_data()})
+    return True
+
+
+@script_app.put('/{script_name}/{task}/sync_next_run')
+async def sync_next_run(script_name: str, task: str, target_dt: str = ''):
+    if script_name not in mm.script_process:
+        return False
+    config = mm.config_cache(script_name)
+    from module.config.manual import MANUAL
+    from module.config.idle import IDLE
+    scheduler = getattr(getattr(config.model, convert_to_underscore(task), None), 'scheduler', None)
+    if scheduler is None or scheduler.execution_mode == IDLE:
+        return False
+    if scheduler.execution_mode != MANUAL:
+        try:
+            target = datetime.strptime(target_dt, '%Y-%m-%d %H:%M:%S') if target_dt else None
+            if target is None:
+                plan = preview_schedule(config.model, convert_to_underscore(task), {})
+                if not plan.can_recalculate:
+                    raise HTTPException(status_code=400, detail=plan.reason)
+            config.task_delay(task=task, success=True if target is None else None, target=target)
+        except (ValueError, OverflowError) as exc:
+            raise HTTPException(status_code=400, detail='下次执行时间无效') from exc
+    else:
+        config.manual_store.clear(convert_to_underscore(task))
+        logger.info(f'[手动] {script_name} 已清理 {task} 未开始的请求')
+    script_process = mm.script_process[script_name]
+    await script_process.broadcast_state({"schedule": config.get_schedule_data()})
+    return True
+
+
+# --------------------------------------  SSE  --------------------------------------
+@script_app.get('/{script_name}/state')
+async def script_task_state(script_name: str):
+    async def state_generate_events():
+        while True:
+            # 生成 SSE 事件数据
+            event_data = "data: Hello, SSE!\n\n"
+            yield event_data
+
+            # 模拟异步操作，可以替换为您的实际处理逻辑
+            await asyncio.sleep(1)
+
+    response = StreamingResponse(state_generate_events(), media_type="text/event-stream")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+@script_app.get('/{script_name}/log')
+async def script_task_log(script_name: str):
+    async def log_generate_events():
+        while True:
+            # 生成 SSE 事件数据
+            event_data = "data: log\n"
+            yield event_data
+
+            # 模拟异步操作，可以替换为您的实际处理逻辑
+            await asyncio.sleep(1)
+
+    response = StreamingResponse(log_generate_events(), media_type="text/event-stream")
+    response.headers["Cache-Control"] = "no-cache"
+    return response
+
+# -------------------------------------- websocket --------------------------------------
+
+@script_app.websocket("/ws/{script_name}")
+async def websocket_endpoint(websocket: WebSocket, script_name: str):
+    if script_name not in mm.script_process:
+        mm.script_process[script_name] = ScriptProcess(script_name)
+    script_process = mm.script_process[script_name]
+    await script_process.connect(websocket)
+    log_ws_event(f"ws[{script_name}] connected")
+
+    try:
+        refresh = getattr(script_process, 'refresh_state', None)
+        if callable(refresh):
+            await refresh()
+        await script_process.send_json(websocket, {"state": script_process.state})
+        log_ws_event(f"ws[{script_name}] connect state: {script_process.state}")
+        config = mm.config_cache(script_name)
+        schedule_data = config.get_schedule_data()
+        await script_process.send_json(websocket, {"schedule": schedule_data})
+        log_ws_event(f"ws[{script_name}] connect response: {schedule_data}")
+        while True:
+            # 初次进入，广播state schedule
+            data = await websocket.receive_text()
+            log_ws_event(f"ws[{script_name}] msg: {data}")
+            if data == 'get_state':
+                if callable(refresh):
+                    await refresh()
+                await script_process.broadcast_state({"state": script_process.state})
+                log_ws_event(f"ws[{script_name}] response: {script_process.state}")
+            elif data == 'get_schedule':
+                if callable(refresh):
+                    await refresh()
+                config = mm.config_cache(script_name)
+                schedule_data = config.get_schedule_data()
+                await script_process.broadcast_state({"schedule": schedule_data})
+                log_ws_event(f"ws[{script_name}] response: {schedule_data}")
+            elif data == 'start':
+                await script_process.start()
+            elif data == 'stop':
+                await script_process.stop()
+                from module.config.idle import IdleStore
+                IdleStore(script_name).session(reset=True)
+                from module.config.manual import ManualStore
+                ManualStore(script_name).clear()
+
+    except WebSocketDisconnect:
+        log_ws_event(f"ws[{script_name}] disconnect", level="warning")
+        await script_process.disconnect(websocket)
+    except Exception as e:
+        log_ws_event(f"ws[{script_name}] error: {type(e).__name__}: {e}", level="error")
+        logger.exception(f'[{script_name}] websocket error: {e}')
+        await script_process.disconnect(websocket)

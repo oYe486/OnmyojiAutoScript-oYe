@@ -1,0 +1,74 @@
+[
+  {
+    "itemName": "orochi",
+    "imageName": "o_orochi.png",
+    "roiFront": "55,104,295,406",
+    "roiBack": "55,104,295,406",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "八级大蛇进入"
+  },
+  {
+    "itemName": "form_team",
+    "imageName": "o_form_team.png",
+    "roiFront": "937,591,100,100",
+    "roiBack": "937,591,100,100",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "组队"
+  },
+  {
+    "itemName": "orochi_lock",
+    "imageName": "o_orochi_lock.png",
+    "roiFront": "628,650,64,46",
+    "roiBack": "628,650,64,46",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "description"
+  },
+  {
+    "itemName": "orochi_unlock",
+    "imageName": "o_orochi_unlock.png",
+    "roiFront": "628,650,64,46",
+    "roiBack": "628,650,64,46",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "description"
+  },
+  {
+    "itemName": "shi_records",
+    "imageName": "o_shi_records.png",
+    "roiFront": "821,638,48,45",
+    "roiBack": "821,638,48,45",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "式神录"
+  },
+  {
+    "itemName": "pet_present",
+    "imageName": "o_pet_present.png",
+    "roiFront": "873,184,62,147",
+    "roiBack": "873,184,62,147",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "小小宠物，发现宝藏"
+  },
+  {
+    "itemName": "settlement_soul_buff",
+    "imageName": "o_orochi_settlement_soul_buff.png",
+    "roiFront": "457,631,44,47",
+    "roiBack": "440,612,90,85",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "御魂结算兜底：底部第三项御魂加成小图标"
+  },
+  {
+    "itemName": "tap_continue",
+    "imageName": "o_orochi_tap_continue.png",
+    "roiFront": "545,674,194,44",
+    "roiBack": "515,660,270,70",
+    "method": "Template matching",
+    "threshold": 0.8,
+    "description": "御魂结算兜底：点击屏幕继续提示文字"
+  }
+]

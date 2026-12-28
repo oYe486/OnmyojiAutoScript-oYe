@@ -1,0 +1,173 @@
+[
+  {
+    "itemName": "yao_daily_selected",
+    "imageName": "yao_daily_selected.png",
+    "roiFront": "1096,173,36,74",
+    "roiBack": "1084,161,60,98",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜日常选中"
+  },
+  {
+    "itemName": "yao_daily_unselected",
+    "imageName": "yao_daily_unselected.png",
+    "roiFront": "1096,173,36,74",
+    "roiBack": "1084,161,60,98",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜日常未选中"
+  },
+  {
+    "itemName": "yao_activity_selected",
+    "imageName": "yao_activity_selected.png",
+    "roiFront": "1095,326,37,74",
+    "roiBack": "1083,314,61,98",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜活动选中"
+  },
+  {
+    "itemName": "yao_activity_unselected",
+    "imageName": "yao_activity_unselected.png",
+    "roiFront": "1095,326,37,74",
+    "roiBack": "1083,314,61,98",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜活动未选中"
+  },
+  {
+    "itemName": "yao_notice_selected",
+    "imageName": "yao_notice_selected.png",
+    "roiFront": "1093,481,38,74",
+    "roiBack": "1081,469,62,98",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜通知选中"
+  },
+  {
+    "itemName": "yao_notice_unselected",
+    "imageName": "yao_notice_unselected.png",
+    "roiFront": "1093,481,38,74",
+    "roiBack": "1081,469,62,98",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜通知未选中"
+  },
+  {
+    "itemName": "yao_close",
+    "imageName": "yao_close.png",
+    "roiFront": "1126,72,35,35",
+    "roiBack": "1114,60,59,59",
+    "method": "Template matching",
+    "threshold": 0.75,
+    "description": "曜右上角红叉"
+  },
+  {
+    "itemName": "yao_welfare",
+    "imageName": "yao_welfare.png",
+    "roiFront": "255,417,341,137",
+    "roiBack": "222,136,819,444",
+    "method": "Template matching",
+    "threshold": 0.83,
+    "description": "通知中的大神福利中心"
+  },
+  {
+    "itemName": "big_god_center",
+    "imageName": "big_god_center.png",
+    "roiFront": "484,96,251,59",
+    "roiBack": "472,84,275,83",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "游戏内福利中心标题"
+  },
+  {
+    "itemName": "big_god_center_close",
+    "imageName": "big_god_center_close.png",
+    "roiFront": "1058,191,36,36",
+    "roiBack": "1046,179,60,60",
+    "method": "Template matching",
+    "threshold": 0.78,
+    "description": "福利中心右上角红叉"
+  },
+  {
+    "itemName": "big_god_claim",
+    "imageName": "big_god_claim.png",
+    "roiFront": "646,207,109,53",
+    "roiBack": "251,182,784,439",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "福利中心列表内的领奖按钮"
+  },
+  {
+    "itemName": "big_god_daily",
+    "imageName": "big_god_daily.png",
+    "roiFront": "269,195,100,39",
+    "roiBack": "252,182,151,439",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "福利中心每日任务标记"
+  },
+  {
+    "itemName": "big_god_weekly",
+    "imageName": "big_god_weekly.png",
+    "roiFront": "269,297,100,39",
+    "roiBack": "252,182,151,439",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "福利中心每周任务标记"
+  },
+  {
+    "itemName": "main_goto_town_16_1",
+    "imageName": "main_goto_town_16_1.png",
+    "roiFront": "1009,340,27,44",
+    "roiBack": "993,324,59,76",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜定位用狐栖归处町中"
+  },
+  {
+    "itemName": "main_goto_exploration_16_1",
+    "imageName": "main_goto_exploration_16_1.png",
+    "roiFront": "722,226,35,51",
+    "roiBack": "706,210,67,83",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜定位用狐栖归处探索"
+  },
+  {
+    "itemName": "main_goto_town_15",
+    "imageName": "main_goto_town_15.png",
+    "roiFront": "835,331,25,46",
+    "roiBack": "819,315,57,78",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜定位用茨心乐园町中"
+  },
+  {
+    "itemName": "main_goto_exploration_15",
+    "imageName": "main_goto_exploration_15.png",
+    "roiFront": "590,180,41,51",
+    "roiBack": "574,164,73,83",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜定位用茨心乐园探索"
+  },
+  {
+    "itemName": "main_goto_summon_15",
+    "imageName": "main_goto_summon_15.png",
+    "roiFront": "955,198,40,44",
+    "roiBack": "939,182,72,76",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜定位用茨心乐园召唤"
+  },
+  {
+    "itemName": "main_goto_summon_13_1",
+    "imageName": "main_goto_summon_13_1.png",
+    "roiFront": "966,148,36,42",
+    "roiBack": "950,132,68,74",
+    "method": "Template matching",
+    "threshold": 0.85,
+    "description": "曜定位用云景阆苑召唤"
+  }
+]

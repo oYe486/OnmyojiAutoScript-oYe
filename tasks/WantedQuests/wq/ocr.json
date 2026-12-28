@@ -1,0 +1,191 @@
+[
+  {
+    "itemName": "wq_number",
+    "roiFront": "548,12,106,34",
+    "roiBack": "548,12,106,34",
+    "mode": "Digit",
+    "method": "Default",
+    "keyword": "",
+    "description": "左侧式神挑战券持有数；右侧2/30为突破券，不参与悬赏选路"
+  },
+  {
+    "itemName": "wq_wanted",
+    "roiFront": "9,145,123,381",
+    "roiBack": "9,145,123,381",
+    "mode": "Full",
+    "method": "Default",
+    "keyword": "",
+    "description": "悬赏封印"
+  },
+  {
+    "itemName": "wq_text_1",
+    "roiFront": "13,200,89,25",
+    "roiBack": "13,200,89,25",
+    "mode": "Full",
+    "method": "Default",
+    "keyword": "",
+    "description": "Ocr-description"
+  },
+  {
+    "itemName": "wq_text_2",
+    "roiFront": "11,324,89,25",
+    "roiBack": "11,324,89,25",
+    "mode": "Full",
+    "method": "Default",
+    "keyword": "",
+    "description": "Ocr-description"
+  },
+  {
+    "itemName": "wq_text_3",
+    "roiFront": "11,450,89,25",
+    "roiBack": "11,450,89,25",
+    "mode": "Full",
+    "method": "Default",
+    "keyword": "",
+    "description": "Ocr-description"
+  },
+  {
+    "itemName": "wq_num_1",
+    "roiFront": "25,180,60,20",
+    "roiBack": "25,180,60,20",
+    "mode": "DigitCounter",
+    "method": "Default",
+    "keyword": "",
+    "description": "Ocr-description"
+  },
+  {
+    "itemName": "wq_num_2",
+    "roiFront": "25,305,60,20",
+    "roiBack": "25,305,60,20",
+    "mode": "DigitCounter",
+    "method": "Default",
+    "keyword": "",
+    "description": "Ocr-description"
+  },
+  {
+    "itemName": "wq_num_3",
+    "roiFront": "25,433,60,20",
+    "roiBack": "25,433,60,20",
+    "mode": "DigitCounter",
+    "method": "Default",
+    "keyword": "",
+    "description": "Ocr-description"
+  },
+  {
+    "itemName": "wq_num_unknown_1",
+    "roiFront": "32,260,72,27",
+    "roiBack": "32,260,72,27",
+    "mode": "Digit",
+    "method": "Default",
+    "keyword": "",
+    "description": "备用识别1"
+  },
+  {
+    "itemName": "wq_num_unknown_2",
+    "roiFront": "34,406,65,24",
+    "roiBack": "34,406,65,24",
+    "mode": "Digit",
+    "method": "Default",
+    "keyword": "",
+    "description": "备用识别2"
+  },
+  {
+    "itemName": "wq_type_1",
+    "roiFront": "637,282,118,36",
+    "roiBack": "637,282,118,36",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "新版悬赏详情第1行关卡类型"
+  },
+  {
+    "itemName": "wq_type_2",
+    "roiFront": "637,358,118,36",
+    "roiBack": "637,358,118,36",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "新版悬赏详情第2行关卡类型"
+  },
+  {
+    "itemName": "wq_type_3",
+    "roiFront": "637,434,118,36",
+    "roiBack": "637,434,118,36",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "新版悬赏详情第3行关卡类型"
+  },
+  {
+    "itemName": "wq_type_4",
+    "roiFront": "637,510,118,36",
+    "roiBack": "637,510,118,36",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "新版悬赏详情第4行关卡类型"
+  },
+  {
+    "itemName": "wq_info_1",
+    "roiFront": "716,282,329,36",
+    "roiBack": "716,282,329,36",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "新版悬赏详情第1行关卡及怪物数量"
+  },
+  {
+    "itemName": "wq_info_2",
+    "roiFront": "716,358,329,36",
+    "roiBack": "716,358,329,36",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "新版悬赏详情第2行关卡及怪物数量"
+  },
+  {
+    "itemName": "wq_info_3",
+    "roiFront": "716,434,329,36",
+    "roiBack": "716,434,329,36",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "新版悬赏详情第3行关卡及怪物数量"
+  },
+  {
+    "itemName": "wq_info_4",
+    "roiFront": "716,510,329,36",
+    "roiBack": "716,510,329,36",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "新版悬赏详情第4行关卡及怪物数量"
+  },
+  {
+    "itemName": "wq_monster_type",
+    "roiFront": "165,215,45,175",
+    "roiBack": "165,215,45,175",
+    "mode": "Full",
+    "method": "Default",
+    "keyword": "",
+    "description": "想要跳过的 怪物名称,如酒吞，阎魔等"
+  },
+  {
+    "itemName": "wq_detail_progress",
+    "roiFront": "642,202,503,30",
+    "roiBack": "642,202,503,30",
+    "mode": "DigitCounter",
+    "method": "Default",
+    "keyword": "",
+    "description": "新版悬赏详情目标完成数/总数"
+  },
+  {
+    "itemName": "wq_detail_target",
+    "roiFront": "639,162,507,37",
+    "roiBack": "639,162,507,37",
+    "mode": "Single",
+    "method": "Default",
+    "keyword": "",
+    "description": "悬赏目标完整标题，用于识别妖怪名称"
+  }
+]
